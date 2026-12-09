@@ -17,6 +17,7 @@ import { type ReconIssue } from '../model/reconciliation';
 import { geneTreeRows } from './reconStats';
 import { setAssumption } from '../model/geneTrees';
 import { GeneAssumptionInspector } from './GeneAssumptionInspector';
+import { ReconSolverSection } from './ReconSolverSection';
 import { Section } from './Section';
 import { requestConfirm } from './confirmDialog';
 import { notify } from './toast';
@@ -98,6 +99,8 @@ function ReconOverview() {
           </ul>
         )}
       </Section>
+
+      <ReconSolverSection entry={entry} />
 
       <LegendBlock />
     </>

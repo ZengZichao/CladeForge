@@ -464,7 +464,12 @@ function dolloParsimony(
   for (const n of order) {
     const children = childrenOf(n);
     const observed = observedOf(n);
-    const forced1 = observed !== null && !observed.includes(zero) ? 1 : 0;
+    // Only TIPS constrain the reconstruction (module contract): an internal
+    // node may carry a user hypothesis in charStates, and counting it here
+    // changed the gain-position constraint — i.e. an asserted internal state
+    // could move the single Dollo gain or make the model report no solution.
+    // The matrix path ignores internal observations for the same reason.
+    const forced1 = children.length === 0 && observed !== null && !observed.includes(zero) ? 1 : 0;
     const arr = new Array<number>(2).fill(0);
     if (children.length === 0) {
       if (observed !== null) {
@@ -580,14 +585,14 @@ function dolloParsimony(
     const n = order[i];
     const pt = parentTrait.get(n.id) ?? null;
     if (!inside.has(n.id) || (pt === 0 && n.id !== gainId)) {
-      // Outside the gained subtree, or on a 0-path inside it that cannot
-      // re-gain: trait 0 is the only reachable trait when the subtree cost
-      // under 0 is finite; if the node is INSIDE and its parent is 0 but the
-      // node is not below the gain, it can only be 0 as well.
-      const dn = down.get(n.id) as number[];
-      const t = Number.isFinite(dn[0]) ? 0 : 1;
-      states.set(n.id, [t === 1 ? one : zero]);
-      chosenStates.set(n.id, t === 1 ? one : zero);
+      // Outside the gained subtree, or (defensively) on a 0-path inside it
+      // that cannot re-gain: trait 0 is the ONLY reachable trait there. The old
+      // fallback to trait 1 when `down[0]` was infinite above the gain made the
+      // root derived while the gain sat in a child clade — a scenario that cost
+      // one more loss than the DP had reported.
+      const t = 0;
+      states.set(n.id, [zero]);
+      chosenStates.set(n.id, zero);
       if (pt !== null && t !== pt) changeBranches.add(n.id);
       for (const c of n.childrenIds) parentTrait.set(c, t);
       continue;

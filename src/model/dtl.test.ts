@@ -529,4 +529,26 @@ describe('solveDtl', () => {
     expect(ok.error).toBeUndefined();
     expect(ok.scenario).toBeTruthy();
   });
+
+  it('reports fully, partially and non-age-aware runs without overstating coverage', () => {
+    const species = createEmptyProject();
+    makeTree(species, species.rootId, '(A,B)');
+    const gene = createEmptyProject();
+    makeTree(gene, gene.rootId, '(a,b)');
+    for (const n of Object.values(species.nodes)) n.age = n.parentId === null ? 10 : 0;
+    const full = solveDtl(species, gene, NO_TRANSFER)!;
+    expect(full.timeFeasibility).toBe('ages');
+    expect(full.agedSpeciesNodes).toBe(full.speciesNodes);
+
+    const leaf = Object.values(species.nodes).find((n) => n.childrenIds.length === 0)!;
+    delete leaf.age;
+    const partial = solveDtl(species, gene, NO_TRANSFER)!;
+    expect(partial.timeFeasibility).toBe('partial');
+    expect(partial.agedSpeciesNodes).toBe((partial.speciesNodes ?? 0) - 1);
+
+    for (const n of Object.values(species.nodes)) delete n.age;
+    const none = solveDtl(species, gene, NO_TRANSFER)!;
+    expect(none.timeFeasibility).toBe('topology');
+    expect(none.agedSpeciesNodes).toBe(0);
+  });
 });

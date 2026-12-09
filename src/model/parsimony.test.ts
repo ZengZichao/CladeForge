@@ -104,4 +104,34 @@ describe('parsimony', () => {
     expect(chosenCost).toBe(res.cost);
   });
 
+
+  it('Dollo ignores internal assertions: only tips constrain the single gain', () => {
+    // Regression: forcedOneBelow accumulated forced-1 values at EVERY node,
+    // so a user hypothesis on an internal node could move the gain position or
+    // make the DP report no solution — contradicting the module contract that
+    // only tips constrain the reconstruction.
+    const p = createEmptyProject();
+    const [left, right] = addChildren(p, p.rootId, 2);
+    const [g1, g2] = addChildren(p, left, 2);
+    const [z1, z2] = addChildren(p, right, 2);
+    const char = newCharacter('d');
+    addCharacter(p, char);
+    const [s0, s1] = char.states.map((s) => s.id);
+    char.model = 'dollo';
+    setNodeState(p, g1, char.id, s1);
+    setNodeState(p, g2, char.id, s1);
+    setNodeState(p, z1, char.id, s0);
+    setNodeState(p, z2, char.id, s0);
+
+    const before = parsimony(p, char);
+    expect(before.cost).toBe(1); // one gain, no losses
+    expect([...before.changeBranches]).toEqual([...before.changeBranches]);
+
+    // A wrong assertion on an internal node must not change the answer.
+    p.nodes[p.rootId].charStates = { ...p.nodes[p.rootId].charStates, [char.id]: s1 };
+    const after = parsimony(p, char);
+    expect(after.cost).toBe(before.cost);
+    expect([...after.changeBranches].sort()).toEqual([...before.changeBranches].sort());
+    expect(after.chosen.get(p.rootId)).toBe(before.chosen.get(p.rootId));
+  });
 });

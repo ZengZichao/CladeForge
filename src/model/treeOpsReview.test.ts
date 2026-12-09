@@ -1,6 +1,6 @@
 // Regression tests for the review findings on rerooting, outgroup selection,
-// and subtree extraction. Each test pins one finding from
-// 审阅意见-科学正确性与功能测试.md (S1/S2/M1/M26/M28/M4).
+// and subtree extraction. Each test pins one finding from the October 2026
+// correctness and interaction review (S1/S2/M1/M26/M28/M4).
 import { describe, it, expect, afterEach } from 'vitest';
 import { produce } from 'immer';
 import { parseNewick } from '../io/newick';

@@ -161,10 +161,17 @@ jobs:
       - uses: actions/checkout@v7
       - uses: r-lib/actions/setup-r@v2
         with:
-          r-version: 'release'
+          # Pinned to the version that produced the shipped agreement table and
+          # the supplementary evidence. `release` made every CI run install a
+          # different R and a different ape, so a changed posterior tie could
+          # not be told from a regression.
+          r-version: '4.5.3'
       - name: Install phylogenetics packages
+        # A dated CRAN snapshot pins ape/phangorn/caper to the versions the
+        # manuscript names (ape 5.8-1, phangorn 2.12.1). Installing from the
+        # moving CRAN head made the evidence environment different on every run.
         run: |
-          Rscript -e 'install.packages(c("ape", "phangorn"), repos = "https://cloud.r-project.org")'
+          Rscript -e 'install.packages(c("ape", "phangorn", "caper"), repos = "https://packagemanager.posit.co/cran/2026-11-01")'
       - uses: actions/setup-node@v7
         with:
           node-version: 20

@@ -28,8 +28,9 @@
 #
 #          Why no agreement can be claimed here. ape::ace(model = "ER") ESTIMATES
 #          the transition rate by maximum likelihood — its documented values
-#          include `rates` and `se` — while CladeForge fixes the rate at
-#          1/mean(branch length). Posteriors depend on that rate, so a difference
+#          include `rates` and `se` — while this fixture records the older
+#          CladeForge convention r = 1/mean(branch length). The current default
+#          also fits ML; until the fixture is regenerated at that rate, a difference
 #          here mixes an implementation gap with a model choice and cannot be
 #          scored either way. The leg therefore reports the measurement (ape's
 #          fitted rate, the worst and mean posterior deviation, how often the most
@@ -280,7 +281,7 @@ er_marginal_measurement <- function(phy, fit, asr, ch, cf_rate) {
     compared = 0L,
     agreed = 0L,
     detail = sprintf(
-      paste0("MEASURED, NOT GATED (ape fits its rate, CladeForge fixes 1/mean = %.4g): ",
+      paste0("MEASURED, NOT SCORED (ape fits ML; this fixture records CladeForge 1/mean = %.4g): ",
              "%d/%d fixture rows covered by $%s; max |diff| = %.4f, mean = %.4f, ",
              "%d within %.2f; argmax state matches on %d/%d internal nodes; ape rate(s): %s"),
       cf_rate, sum(covered), nrow(rows), pick$name, max(dev), mean(dev),

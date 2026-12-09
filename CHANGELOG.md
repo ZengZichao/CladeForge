@@ -5,6 +5,61 @@
 All notable changes to CladeForge are documented here. Format: Keep a
 Changelog 1.1.0; versions follow [SemVer](https://semver.org) while pre-1.0.
 
+## [0.4.0] — 2026-12-09
+
+Revision prepared in response to the three 2026-12-08 reviews (A/B/C). The
+changes correct behaviour that the reviews identified as scientifically
+unreliable, and align the documentation with the code that now ships.
+
+### Added
+- The reconciliation workspace has a solver section: costs, cost preset, free-root,
+  time-feasibility and tie-priority controls, **Compute optimum** and **Apply
+  optimum**, with the optimal cost, event counts, root placement, ambiguity count
+  and time-feasibility report shown before anything is written. The DTL solver is
+  therefore reachable from the interface again, and an end-to-end component test
+  pins the path tree → solve → apply.
+- Mk rate fitting reports the profile grid, whether the optimum sits on a boundary,
+  whether the high-rate side is a saturation plateau, and whether the rate is
+  identified by the data. A plateau adds an explicit warning instead of presenting
+  the search landing point as a measured rate.
+- `scripts/cross-check/fritz_purvis.R` regenerates a `caper::phylo.d` fixture;
+  `src/model/statsFritz.test.ts` compares the observed change total and both null
+  means against it.
+- A figure build script renders the manuscript plates from the authored SVGs and
+  writes a real 600 dpi density tag, with a hash manifest.
+
+### Fixed
+- **DTL solver not reachable from the interface** after the rail refactor.
+- **R export changed analysis semantics**: `Infinity` (forbidden transition) was
+  written as cost 1; polymorphic tips were dropped; ties used `which.min` instead
+  of the application's parent → frequency → declaration order; a saved moment rate
+  was described but an ML fit was exported; Dollo characters ran a plain matrix
+  Sankoff; all-zero branch lengths fell into the unit-length fallback; a character
+  the application refused was re-run at a different rate. The exporter now keeps
+  all of these, refuses the Mk leg with the application's reason instead of
+  substituting another analysis, and implements a real `capabilities("cairo")`
+  fallback.
+- **Fritz–Purvis D Brownian null** drew each tip independently after thresholding;
+  the null is now a Brownian motion simulated on the tree (shared ancestry) and
+  thresholded to the observed state frequency, with the observed change total and
+  both null means matching `caper::phylo.d`.
+- **Joint ASR MAP** walked the post-order array backwards, so the root was visited
+  before its children's tables existed; the max-product pass is now children-first.
+- **Dollo**: internal assertions could move the single gain; outside the gain
+  subtree a node could be reconstructed as derived because an infinite `down[0]`
+  was read as "must be 1". Both are fixed and covered by tests.
+- **Wagner** was described as irreversible in the homoplasy prompt; it is an
+  ordered, reversible model and now says so.
+- **DTL time feasibility** reports `ages` / `partial` / `topology` with the number
+  of aged species nodes, instead of calling a partially dated tree fully dated.
+- **Reconciliation report** uses the documented unit costs when a project carries
+  none, and prints every model option (free root, root-transfer fee, origin fee,
+  time feasibility, tie priority), not only the three prices.
+- **Benchmark labels** call the summed column what it is (a sum of stage medians
+  that contains layout twice), not an end-to-end path.
+- Version metadata, citation metadata and the R cross-check environment are
+  aligned; the CI cross-check pins R 4.5.3 and a dated package snapshot.
+
 ## [0.3.1] — 2026-11-25
 
 Tagged patch release. Pre-built artifacts are produced by `.github/workflows/release.yml`
@@ -210,7 +265,7 @@ as a draft, then published after all platform builds and attachments are verifie
   and `feature-tour/` + `large-tree/` regenerated; `recon-family/` and `er-control/`
   are byte-identical. `ape-agreement.tsv` was relabelled to the new sample/character
   ids with every numeric column preserved (the R leg re-runs in CI). The
-  manifest↔agreement consistency gate passes and deterministic regeneration is
+  manifest↔agreement consistency check passes and deterministic regeneration is
   byte-stable.
 - **Legacy `sampleId` archives are preserved, never migrated.** A document carrying an
   old `sampleId` (`cetacean`, `archaea`, `bacteria`, `virus`, `plant`, `animal`) is no
@@ -263,7 +318,7 @@ reproduced with throwaway scripts before touching code. Per-finding detail in
   donor arc on the canvas while exporting another. The parameter is now
   `explicitDonorSpeciesNode`, matched against the children's effective placements, so the assumption
   wins when it names an outside species node some child occupies and auto-derivation still applies
-  when it does not. `docs/EMBEDDED_RECON_LAYOUT_PLAN_EN.md` / `_ZH.md` §5.1 follow the signature.
+  when it does not.
 - **Stale churn estimate in the sample-character comment** (`src/model/sampleTree.ts`): the pinned
   character ids hold the `character` column of thirteen committed fixture tables stable
   (`manifest.tsv`, `ape-agreement.tsv` and the per-character tables of the `feature-tour` and
@@ -286,9 +341,6 @@ independent scripts.
   matrix; the CFF sentence corrected against the published CFF 1.2.0 schema (no language field
   for the record itself — `languages` exists only on `references` entries); ZH "在 20.19 以下
   无法运行" tightened to "在低于 20.19 的版本上无法运行".
-- `docs/EMBEDDED_RECON_LAYOUT_PLAN_EN.md` + `_ZH.md`: the normative §5.1 signature aligned with
-  the shipped `explicitDonorGeneChild?: NodeId` on both sides; the ZH fence comment
-  「事件尚未解析」→「事件未定」 per the glossary's ban on 「未解析」.
 - `docs/AI_PROVENANCE.md`: the "git log has seven commits" claim qualified as the 2026-10-08
   snapshot, and this round recorded.
 - `docs/UI_STYLE_GUIDE.md` §3.8: the ShortcutsDialog wheel-row status updated to the shipped
@@ -591,7 +643,7 @@ review's independent reference values.
 
 #### Added
 - `npm run test:coverage` (opt-in; `@vitest/coverage-v8`, no thresholds):
-  coverage is a gap visualiser, never a gate — the scientific oracles remain
+  coverage is a gap visualiser, never a pass/fail criterion — the scientific oracles remain
   the correctness evidence. Total line coverage 63.2%, with the report
   exposing the UI-layer blind spots the review predicted.
 - 12 regression-test files (66 cases) pinning the review's acceptance matrix:
@@ -601,7 +653,7 @@ review's independent reference values.
   lengths and the PDF export under real jsPDF/svg2pdf.
 
 #### Notes
-- The two timing-gate failures on a loaded workstation (2 000-tip `mkAsr`
+- The two timing-check failures on a loaded workstation (2 000-tip `mkAsr`
   against the 400 ms budget) are unchanged by this round — the hot path was
   not touched; per the review, the budget needs recalibration on fixed
   hardware before it belongs in CI.
@@ -750,7 +802,7 @@ numbered findings from the four review reports (author’s archive, not checked 
 - Event badges show their two-letter code by default (opt out per event).
   (PM-32/§4.7)
 - CI gained a cross-check job (R + ape/phangorn, fresh agreement table,
-  manifest↔agreement staleness gate) and the tip-scaling benchmark. (B6/E2/E3)
+  manifest↔agreement staleness check) and the tip-scaling benchmark. (B6/E2/E3)
 
 ## [0.2.0] — 2026-10-29
 

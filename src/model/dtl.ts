@@ -26,8 +26,9 @@
 // parsimony reconciliation, not a likelihood, and three deliberate choices make
 // its event/loss totals systematically LOWER than RAINIEFF / RaGTeP / Treerecon
 // output:
-//   * the gene-tree root may be placed on any species node without paying for
-//     the arrival of the family there (charge `rootTransferCost` to model it);
+//   * the gene-tree root is anchored at the species root by default; enabling
+//     the free-root option lets it be placed on any species node, and the
+//     candidate cost then includes `rootTransferCost`;
 //   * lineages that pass a species-node junction without entering one of its
 //     sibling branches are not charged per junction the way an explicit
 //     "loss set" enumeration would be;
@@ -159,10 +160,16 @@ export interface DtlSolveResult {
    */
   cellCosts?: Record<NodeId, { speciesNode: NodeId; cost: number; delta: number; pseudoPosterior: number }[]>;
   /**
-   * Time feasibility source for this solve: 'ages' when species-node ages
-   * constrained transfers, 'topology' when only the structural rule applied.
+   * Time feasibility source for this solve: 'ages' when EVERY species node
+   * carries an age, 'partial' when some do (aged pairs constrained, the rest
+   * falling back to the topological rule), 'topology' when none do. The
+   * distinction matters: 'ages' on a partially dated tree would overstate the
+   * constraint the scenario actually faced.
    */
-  timeFeasibility?: 'ages' | 'topology';
+  timeFeasibility?: 'ages' | 'partial' | 'topology';
+  /** Species nodes carrying an age, and the total number of species nodes. */
+  agedSpeciesNodes?: number;
+  speciesNodes?: number;
 }
 
 const INF = Number.POSITIVE_INFINITY;
@@ -368,15 +375,6 @@ export function solveDtl(
     if (!is || !iz) return true; // no age on one side — no time information
     return intervalsOverlap(is, iz);
   };
-  let usedAges = false;
-  {
-    for (const id of spIds) {
-      if (lineageInterval(id)) {
-        usedAges = true;
-        break;
-      }
-    }
-  }
   const forbiddenFor = (s: NodeId, z: NodeId): boolean =>
     forbiddenTopological(s, z) || !timeFeasible(s, z);
 
@@ -859,11 +857,15 @@ export function solveDtl(
     }
   }
 
+  const agedSpeciesNodes = spIds.filter((id) => lineageInterval(id) !== null).length;
   return {
     scenario,
     ambiguousLabels: ambiguousLabels.length > 0 ? ambiguousLabels : undefined,
     ...(cellCosts ? { cellCosts } : {}),
-    timeFeasibility: usedAges ? 'ages' : 'topology',
+    timeFeasibility:
+      agedSpeciesNodes === 0 ? 'topology' : agedSpeciesNodes === spIds.length ? 'ages' : 'partial',
+    agedSpeciesNodes,
+    speciesNodes: spIds.length,
   };
 }
 

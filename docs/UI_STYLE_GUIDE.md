@@ -83,7 +83,7 @@
 4. 语言切换后所有分组标题、枚举值、单位、错误消息必须重新本地化。
 5. `aria-label`、`title`、`placeholder` 也属于 UI 文案，必须走同一目录或同一 `tr()` 体系。
 6. `document.documentElement.lang` 在启动即设置（见 `index.html`）。
-7. 提交前运行 `npm test`；`src/ui/copyQuality.test.ts` 是文案质量门禁。
+7. 提交前运行 `npm test`；`src/ui/copyQuality.test.ts` 是文案质量检查。
 
 ## 9. 对比度与色觉可达性
 

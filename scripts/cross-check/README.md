@@ -1,6 +1,6 @@
 <!-- AI-PROVENANCE: AI-assisted changes to this file are itemised in docs/AI_PROVENANCE.md -->
 
-# Cross-checking CladeForge against ape and phangorn
+# Cross-checking CladeForge against ape, phangorn and caper
 
 > 中文版：[README_ZH.md](./README_ZH.md)
 
@@ -9,8 +9,8 @@ of evidence:
 
 1. **self-contained oracles** — does the TypeScript compute the *right answer*,
    checked against a brute-force enumeration written from the definition of each
-   algorithm, plus the sensitivity of the Mk marginals to the fixed rate
-   `r = 1/mean(branch length)`;
+   algorithm, plus the sensitivity of the Mk marginals to the fitted rate
+   (0.5× and 2×) and to the moment convention `r = 1/mean(branch length)`;
 2. **third-party comparison** — does an established implementation produce the same
    numbers on the same data.
 
@@ -20,7 +20,7 @@ of evidence:
 | --- | --- | --- |
 | code | `src/model/independentReference.test.ts` | `dump-fixtures.ts` + `dump-fixtures.mjs` + `ape_agreement.R` + `run-cross-check.mjs` |
 | command | `npx vitest run src/model/independentReference.test.ts` | `node scripts/cross-check/run-cross-check.mjs` |
-| dependencies | Node plus the repository's own dev dependencies | R with the `ape` and `phangorn` packages; the per-leg totals below were checked against R 4.5.3, ape 5.8.1, phangorn 2.12.1 (R 4.4.1 is a historical validation environment, not a supported version; CI runs the R `release` build) |
+| dependencies | Node plus the repository's own dev dependencies | R with the `ape`, `phangorn` and `caper` packages; the per-leg totals below were checked against R 4.5.3, ape 5.8.1, phangorn 2.12.1 and caper 1.0.1, and CI installs those versions from a dated CRAN snapshot |
 
 ## 1. Dump the fixtures (Node only, no new dependencies)
 
@@ -96,18 +96,18 @@ file), but the child still needs it to echo Chinese labels in its own output.
 
 | `leg` | external reference | compared with | verdict |
 | --- | --- | --- | --- |
-| `step-count(phangorn::parsimony)` | phangorn's Fitch score, unordered unit costs (branch lengths irrelevant) | `summary.tsv` minimum cost under a uniform matrix | **gated** — exact match |
+| `step-count(phangorn::parsimony)` | phangorn's Fitch score, unordered unit costs (branch lengths irrelevant) | `summary.tsv` minimum cost under a uniform matrix | **required** — exact match |
 | `ER-marginals(ape::ace)` | `ape::ace(model = "ER", method = "ML")$lik.anc`, joined to `asr_posteriors.tsv` on the clade key | CladeForge's posteriors | **measured only — `compared` stays 0** |
-| `exported-R-script-Sankoff` | the app's own `cladeforge_analysis.R`, re-run with `Rscript` in a throwaway directory | `manifest.tsv` minimum cost, per project | **gated** — exact match |
+| `exported-R-script-Sankoff` | the app's own `cladeforge_analysis.R`, re-run with `Rscript` in a throwaway directory | `manifest.tsv` minimum cost, per project | **required** — exact match |
 
-`ape-agreement.tsv` carries some non-gated `ape::ace` marginal details (e.g. argmax tie counts) that can differ between R/ape versions; the CI fixture diff therefore excludes that one generated table, while the comparable/gated rows are checked by the manifest↔agreement consistency step. All other fixture files are diff-gated.
+`ape-agreement.tsv` carries some informational `ape::ace` marginal details (e.g. argmax tie counts) that can differ between R/ape versions; the CI fixture diff therefore excludes that one generated table, while the required rows are checked by the manifest↔agreement consistency step. All other fixture files are covered by the fixture diff.
 
-The ER leg cannot be an agreement test, and that is a fact about ape rather than
-a hedge: `ace(model = "ER")` **estimates** the transition rate by maximum
-likelihood — its documented return values include `rates` and `se` — while
-CladeForge fixes the rate at `1/mean(branch length)`. Posteriors depend on that
-rate, so a deviation here mixes an implementation gap with a model choice and
-would score either way for the wrong reason. The row therefore reports ape's
+The ER leg is not yet an agreement test, and the reason is historical rather
+than structural: the shipped fixture was generated while CladeForge fixed the
+rate at `1/mean(branch length)`. The current implementation fits the rate by
+maximum likelihood, as `ace(model = "ER")` does, so the two can be compared at the
+same rate; the fixture has not been regenerated against that default. Until it is,
+the row reports the measurement and keeps `compared = 0`. The row therefore reports ape's
 fitted rate, the worst and mean posterior deviation, and how often the most
 likely state coincides — with `compared = 0`, which keeps it out of every
 agreement total. The rate-free third-party test that *is* available is phangorn's
@@ -130,16 +130,21 @@ not comparable, or not yet compared are recorded with their reason and are
 
 ## On the rate
 
-CladeForge fixes the ER rate at `r = 1/mean(branch length)`, which makes its
-posteriors invariant to the absolute scale of the tree. `ape::ace(model = "ER")`
-does something different: it has one free rate and **fits it by maximum
-likelihood** (`fit$rates`, `fit$se`). Two consequences follow:
+CladeForge fits one equal-rates parameter by maximum likelihood (a one-dimensional
+profile over log r, with a 95% profile interval); the moment estimate
+`r = 1/mean(branch length)` remains available as an explicit option. `ape::ace`
+also fits a single free rate by maximum likelihood (`fit$rates`, `fit$se`). A
+like-for-like comparison therefore has to pass CladeForge's fitted rate to
+`ace(type = "discrete", model = "ER", rate = ...)` and compare the posteriors at
+that same rate; the current ER row instead compares two independent fits, which is
+why it stays a measurement.
 
-* Rescaling every branch length by a constant cannot change ape's answer — the
-  fitted rate simply absorbs it — so feeding ape the mean-rescaled tree buys
-  nothing. Leg 2 runs on the raw tree.
-* The two sides are therefore **not the same model**, and no rescaling makes them
-  one. That is why the ER row is measured and never gated (see the leg table).
+The exported-script fixture is the stronger end-to-end evidence for the current
+code: `src/io/scriptExportR.test.ts` runs the generated script with `Rscript` and
+compares the Sankoff/Dollo costs and every node state with the application,
+including forbidden (`Inf`) transitions, polymorphic tips, Dollo characters and
+all-zero branch lengths. Those cases are run whenever R is available and skip
+cleanly when it is not.
 
 `tree_rescaled.nwk` and the `rescaled_length` column are still exported: they are
 how a reader reproduces CladeForge's own scale-invariance claim.
@@ -147,6 +152,17 @@ how a reader reproduces CladeForge's own scale-invariance claim.
 How far the marginals actually move between `r = 1/mean` and an ML-fitted `r` is a
 separate, ape-free question, measured on the shipped projects by the rate-sensitivity
 leg of `src/model/independentReference.test.ts`.
+
+## Fritz–Purvis D against caper
+
+`fritz_purvis.R` writes `fixtures/fritz-purvis.tsv`: five trees (balanced,
+pectinate, unequal branch lengths and eight tips) with binary traits, run through
+`caper::phylo.d` with 5,000 permutations and seed 42. `src/model/statsFritz.test.ts`
+replays the same trees and compares the observed change total and both null means
+(D is compared only where its denominator is not degenerate). The null is a
+Brownian motion simulated on the tree, thresholded to the observed state
+frequency; the older independent-tip implementation is the reason this comparison
+exists.
 
 ## What each leg proves, and what it does not
 
@@ -212,16 +228,21 @@ Exit status **0**: every comparison the harness attempted agreed.
   codings, so those two rows read `NOT-COMPARABLE`; imputing or contracting would
   change *which* node is being compared, so the harness does not do it.
   `feature-tour` (two characters) and `er-control` are dichotomous and fully
-  scored, so three measurement rows come back. CladeForge's fixed rate is
-  `1/mean = 0.0566` on feature-tour and `2.642` on er-control; ape's ML-fitted rate
-  is `1.1000` for both feature-tour characters and `15.1913` on er-control
-  (saturation). The most likely state then coincides on 2/3, 2/3 and 4/7 internal
-  nodes. That spread is the point — it is a model difference, not an implementation
-  one, and gating on it would score the wrong thing.
+  scored, so three measurement rows come back. The fixture records the older
+  CladeForge convention, `1/mean = 0.0566` on feature-tour and `2.642` on
+  er-control; ape's ML-fitted rate is `1.1000` for both feature-tour characters
+  and `15.1913` on er-control (saturation). The current CladeForge also fits the
+  rate by maximum likelihood, so a same-rate comparison is possible after the
+  fixture is regenerated; until then the most likely state coincides on 2/3, 2/3
+  and 4/7 internal nodes. That spread is a model/convention difference, not an
+  implementation one, and treating it as an agreement test would score the wrong
+  thing.
 * **The app's own exported script — 5/5.** Re-running `cladeforge_analysis.R`
   under `Rscript` prints exactly the Sankoff minima `manifest.tsv` records for the
   three character-bearing fixture directories, including the two `feature-tour`
-  matrices (one ordered/additive, one direction-asymmetric) — there the exported
+  matrices (one ordered/additive, one direction-asymmetric); the end-to-end test
+  then compares every node state and covers forbidden transitions, polymorphic
+  tips, Dollo characters and all-zero branch lengths. There the exported
   script pays the Sankoff minimum 3 where unit-cost Fitch pays 2, so the step
   matrix really is honoured. The reproducibility claim the export makes is
   therefore executed, not inferred.

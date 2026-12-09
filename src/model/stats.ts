@@ -1295,33 +1295,63 @@ export function communityPhyloStats(
 
 /**
  * Fritz–Purvis D for a binary discrete trait (Fritz & Purvis 2010, Methods in
- * Ecology and Evolution 1:319–329; caper::phylo.d). The statistic compares the
- * observed mean difference across SISTER TIPS (internal nodes whose two
- * children are both tips) against two nulls simulated on the same tree:
+ * Ecology and Evolution 1:319–329; the statistic computed by caper::phylo.d).
  *
- *   mean_BM      — traits drawn from Brownian motion on the tree, thresholded
- *                  at 0 (a binary trait with the same phylogenetic structure
- *                  BM would give); D = 0 means BM-like.
- *   mean_random  — tip values randomly permuted across the tips; D = 1 means
- *                  phylogeny-independent.
+ * The statistic is the total amount of change in the binary trait along the
+ * tree: every internal node receives the branch-length-weighted mean of its
+ * children's values, and each edge contributes |child − parent|. Summing those
+ * contrasts over the tree gives the observed value; the two nulls are:
  *
- *   D = (mean_obs − mean_BM) / (mean_random − mean_BM)
+ *   mean_BM      — a continuous trait evolved by Brownian motion ON THIS TREE
+ *                  (root 0, each branch adding N(0, √length)), then thresholded
+ *                  at the empirical quantile that reproduces the observed
+ *                  number of 1s. Shared ancestry therefore induces the same
+ *                  covariance among tips that the observed trait would have
+ *                  under BM; D = 0 means BM-like.
+ *   mean_random  — the observed tip values randomly permuted across the tips;
+ *                  D = 1 means phylogeny-independent.
  *
- * so D < 0 = more clustered than BM, D > 1 = overdispersed. The binarisation
- * uses the character's DECLARED state order (first state → 0, second → 1), so
- * a bijective renaming of the state ids cannot change computability — reading
- * only the literal id '1' used to return null for every trait whose states
- * were named anything else. Branch lengths are scaled inside the simulation
- * only through their sign effect: a uniform rescaling of the tree rescales the
- * BM draws, and the 0-threshold keeps their sign pattern, so D is invariant to
- * the branch-length unit.
+ *   D = (observed − mean_BM) / (mean_random − mean_BM)
+ *
+ * so D < 0 = more clustered than BM, D > 1 = overdispersed. The Brownian null
+ * is simulated by walking the tree (parent value + N(0, √branch)), which is
+ * distributionally identical to drawing from the phylogenetic covariance
+ * matrix but linear rather than cubic in the number of tips.
+ *
+ * pValue is caper's Pval1 (share of random-association replicates BELOW the
+ * observed statistic — evidence against D = 1) and pBrownian is Pval0 (share
+ * of Brownian replicates ABOVE the observed statistic — evidence against
+ * D = 0); both are reported because one-sided tails answer different questions.
+ *
+ * Binarisation uses the character's DECLARED state order (first state → 0,
+ * second → 1), so a bijective renaming of the state ids cannot change
+ * computability. Tips without a score are removed and their unary ancestors
+ * suppressed (branch lengths summed); the remaining tree must have strictly
+ * positive branch lengths, because the weighted-mean contrast divides by them
+ * (caper raises the same requirement). Polytomies use the weighted mean over
+ * all children, the natural extension of caper's two-child rule.
  */
+export interface FritzPurvisDResult {
+  d: number;
+  /** caper Pval1: random-association tail below the observed statistic. */
+  pValue: number;
+  /** caper Pval0: Brownian tail above the observed statistic. */
+  pBrownian: number;
+  tips: number;
+  replicates: number;
+  seed: number;
+  /** Observed total change along the tree. */
+  observedChanges: number;
+  meanRandom: number;
+  meanBrownian: number;
+}
+
 export function fritzPurvisD(
   project: Project,
   characterId: string,
   replicates = 500,
   seed = 20260919,
-): { d: number; pValue: number; tips: number; replicates: number; seed: number } | null {
+): FritzPurvisDResult | null {
   const root = project.nodes[project.rootId];
   if (!root) return null;
 
@@ -1346,39 +1376,21 @@ export function fritzPurvisD(
   }
   if (stateZero === null || stateOne === null) return null;
 
-  const scored: { id: NodeId; one: boolean }[] = [];
+  const scored = new Map<NodeId, 0 | 1>();
   for (const n of Object.values(project.nodes)) {
     if (n.childrenIds.length > 0) continue;
     const v = n.charStates?.[characterId];
-    if (v === stateOne) scored.push({ id: n.id, one: true });
-    else if (v === stateZero) scored.push({ id: n.id, one: false });
+    if (v === stateOne) scored.set(n.id, 1);
+    else if (v === stateZero) scored.set(n.id, 0);
   }
-  if (scored.length < 4) return null;
-  const nOnes = scored.filter((s) => s.one).length;
-  if (nOnes === 0 || nOnes === scored.length) return null;
+  if (scored.size < 4) return null;
+  let nOnes = 0;
+  for (const v of scored.values()) nOnes += v;
+  if (nOnes === 0 || nOnes === scored.size) return null;
 
-  // Sister tips: internal nodes whose two children are both tips. The statistic
-  // is the mean |x1 − x2| across those pairs — the caper::phylo.d contrast.
-  const tipIds = new Set(scored.map((s) => s.id));
-  const sisterPairs: [NodeId, NodeId][] = [];
-  for (const n of Object.values(project.nodes)) {
-    if (n.childrenIds.length !== 2) continue;
-    const [a, b] = n.childrenIds;
-    if (tipIds.has(a) && tipIds.has(b)) sisterPairs.push([a, b]);
-  }
-  if (sisterPairs.length === 0) return null;
-  const valueOf = new Map(scored.map((s) => [s.id, s.one ? 1 : 0] as const));
-  const meanSisterDiff = (vec: Map<NodeId, number>): number => {
-    let sum = 0;
-    for (const [a, b] of sisterPairs) {
-      sum += Math.abs((vec.get(a) ?? 0) - (vec.get(b) ?? 0));
-    }
-    return sum / sisterPairs.length;
-  };
-  const observed = meanSisterDiff(valueOf);
-
-  // Branch length entering each node; missing/negative imputed to 1 (the same
-  // rule K uses), zero kept as a real zero.
+  // Branch length entering each node; missing/negative/invalid imputed to 1
+  // (the same rule K uses). A recorded ZERO is kept and later refuses the
+  // statistic: the contrast weights are 1/length.
   const branchOf = (id: NodeId): number => {
     const n = project.nodes[id];
     if (!n || n.parentId === null) return 0;
@@ -1387,6 +1399,114 @@ export function fritzPurvisD(
     return 1;
   };
 
+  // --- the minimal tree spanning the scored tips --------------------------
+  // Iterative pre-order then reverse (post-order), cycle guarded.
+  const pre: NodeId[] = [];
+  {
+    const stack: NodeId[] = [project.rootId];
+    const seen = new Set<NodeId>([project.rootId]);
+    while (stack.length) {
+      const id = stack.pop() as NodeId;
+      pre.push(id);
+      for (const c of project.nodes[id]?.childrenIds ?? []) {
+        if (!project.nodes[c] || seen.has(c)) continue;
+        seen.add(c);
+        stack.push(c);
+      }
+    }
+  }
+  const post = [...pre].reverse();
+  const included = new Set<NodeId>();
+  for (const id of post) {
+    const n = project.nodes[id];
+    if (!n) continue;
+    if (scored.has(id) || n.childrenIds.some((c) => included.has(c))) included.add(id);
+  }
+
+  interface WorkNode {
+    id: NodeId;
+    length: number;
+    tip: boolean;
+    parent: WorkNode | null;
+    children: WorkNode[];
+    value: number;
+  }
+  const workOf = new Map<NodeId, WorkNode>();
+  for (const id of post) {
+    if (!included.has(id)) continue;
+    const n = project.nodes[id];
+    if (!n) continue;
+    const kids: WorkNode[] = [];
+    for (const c of n.childrenIds) {
+      const w = workOf.get(c);
+      if (w) kids.push(w);
+    }
+    const incoming = branchOf(id);
+    if (kids.length === 0) {
+      if (!scored.has(id)) continue;
+      workOf.set(id, { id, length: incoming, tip: true, parent: null, children: [], value: 0 });
+    } else if (kids.length === 1) {
+      // Unary chain after removing unscored tips: suppress the node and add
+      // its incoming length to the surviving child.
+      const only = kids[0];
+      if (id !== project.rootId) only.length += incoming;
+      workOf.set(id, only);
+    } else {
+      const w: WorkNode = { id, length: incoming, tip: false, parent: null, children: kids, value: 0 };
+      for (const k of kids) k.parent = w;
+      workOf.set(id, w);
+    }
+  }
+  const workRoot = workOf.get(project.rootId);
+  if (!workRoot || workRoot.tip) return null;
+
+  const workPost: WorkNode[] = [];
+  const workPre: WorkNode[] = [];
+  {
+    const stack: WorkNode[] = [workRoot];
+    while (stack.length) {
+      const w = stack.pop() as WorkNode;
+      workPre.push(w);
+      for (const c of w.children) stack.push(c);
+    }
+    workPost.push(...[...workPre].reverse());
+  }
+  const workTips = workPost.filter((w) => w.tip);
+  if (workTips.length !== scored.size) return null;
+  // caper::phylo.d refuses zero branch lengths (the contrast divides by them).
+  for (const w of workPost) {
+    if (w !== workRoot && !(w.length > 0)) return null;
+  }
+
+  const tipValues = workTips.map((w) => scored.get(w.id) as 0 | 1);
+  const propZero = tipValues.filter((v) => v === 0).length / tipValues.length;
+
+  /** Total change along the tree for binary tip values. */
+  const changesOf = (values: (0 | 1)[]): number => {
+    for (let i = 0; i < workTips.length; i += 1) {
+      workTips[i].value = values[i];
+    }
+    let changes = 0;
+    for (const w of workPost) {
+      if (w.tip) continue;
+      let num = 0;
+      let den = 0;
+      for (const c of w.children) {
+        const weight = 1 / c.length;
+        num += c.value * weight;
+        den += weight;
+      }
+      if (!(den > 0)) return Number.NaN;
+      w.value = num / den;
+      for (const c of w.children) changes += Math.abs(c.value - w.value);
+    }
+    return changes;
+  };
+
+  const observedChanges = changesOf(tipValues);
+  if (!Number.isFinite(observedChanges)) return null;
+
+  // Seeded PRNG (mulberry32) and Box–Muller normals.
   let a = seed >>> 0;
   const uniform = (): number => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -1401,63 +1521,63 @@ export function fritzPurvisD(
     return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
   };
 
-  // Root→tip depth per scored tip (iterative, cycle-guarded).
-  const depthOf = new Map<NodeId, number>();
-  {
-    depthOf.set(project.rootId, 0);
-    const queue: NodeId[] = [project.rootId];
-    const seen = new Set<NodeId>([project.rootId]);
-    while (queue.length) {
-      const id = queue.shift() as NodeId;
-      const n = project.nodes[id];
-      if (!n) continue;
-      for (const c of n.childrenIds) {
-        if (!project.nodes[c] || seen.has(c)) continue;
-        seen.add(c);
-        depthOf.set(c, (depthOf.get(id) as number) + branchOf(c));
-        queue.push(c);
-      }
-    }
-  }
+  /** R's quantile(type = 7) — the interpolating definition caper uses. */
+  const quantile7 = (values: number[], p: number): number => {
+    const s = [...values].sort((x, y) => x - y);
+    if (s.length === 0) return 0;
+    const h = (s.length - 1) * Math.min(1, Math.max(0, p));
+    const lo = Math.floor(h);
+    const hi = Math.min(s.length - 1, lo + 1);
+    return s[lo] + (h - lo) * (s[hi] - s[lo]);
+  };
 
-  // Randomisation null: permute the observed tip values across the tips.
+  // Random-association null: permute observed tip values.
   const shuffleStats: number[] = [];
-  const ids = scored.map((s) => s.id);
+  const base = [...tipValues];
   for (let r = 0; r < replicates; r += 1) {
-    const perm = [...ids];
+    const perm = [...base];
     for (let i = perm.length - 1; i > 0; i -= 1) {
       const j = Math.floor(uniform() * (i + 1));
       [perm[i], perm[j]] = [perm[j], perm[i]];
     }
-    const vec = new Map<NodeId, number>();
-    ids.forEach((id, i) => vec.set(id, valueOf.get(perm[i]) ?? 0));
-    shuffleStats.push(meanSisterDiff(vec));
+    shuffleStats.push(changesOf(perm));
   }
   const meanRandom = shuffleStats.reduce((p, q) => p + q, 0) / shuffleStats.length;
-  const sdRandom = Math.sqrt(
-    shuffleStats.reduce((p, q) => p + (q - meanRandom) ** 2, 0) / Math.max(1, shuffleStats.length - 1),
-  );
-  if (!(sdRandom > 0)) return null;
 
-  // BM null: draw a continuous trait root→tip (root 0, each branch adds
-  // N(0, sqrt(length))), threshold at 0. Thresholding keeps the draw's SIGN,
-  // so a uniform rescaling of the tree leaves the null — and D — unchanged.
+  // Brownian-threshold null: evolve a continuous trait ON THE TREE, then
+  // threshold each replicate at its own propZero quantile. The simulated binary
+  // trait therefore keeps both the observed state frequency and the shared
+  // ancestry of the BM process.
   const bmStats: number[] = [];
   for (let r = 0; r < replicates; r += 1) {
-    const vec = new Map<NodeId, number>();
-    for (const s of scored) {
-      const draw = normal() * Math.sqrt(Math.max(0, depthOf.get(s.id) ?? 0));
-      vec.set(s.id, draw > 0 ? 1 : 0);
+    workRoot.value = 0;
+    for (const w of workPre) {
+      if (w === workRoot) continue;
+      const parent = w.parent as WorkNode;
+      w.value = parent.value + normal() * Math.sqrt(w.length);
     }
-    bmStats.push(meanSisterDiff(vec));
+    const sim = workTips.map((w) => w.value);
+    const threshold = quantile7(sim, propZero);
+    const binary = sim.map((v) => (v < threshold ? 0 : 1) as 0 | 1);
+    bmStats.push(changesOf(binary));
   }
-  const meanBm = bmStats.reduce((p, q) => p + q, 0) / bmStats.length;
-  const denom = meanRandom - meanBm;
+  const meanBrownian = bmStats.reduce((p, q) => p + q, 0) / bmStats.length;
+
+  const denom = meanRandom - meanBrownian;
   if (!(Math.abs(denom) > 1e-12)) return null;
-  const d = (observed - meanBm) / denom;
-  // Two-sided randomisation p: how often the shuffle null is at least as far
-  // from its own mean as the observation is.
-  const dev = Math.abs(observed - meanRandom);
-  const pValue = shuffleStats.filter((v) => Math.abs(v - meanRandom) >= dev - 1e-12).length / shuffleStats.length;
-  return { d, pValue, tips: scored.length, replicates, seed };
+  const d = (observedChanges - meanBrownian) / denom;
+  // caper::phylo.d: Pval1 = P(random <= observed), Pval0 = P(BM >= observed).
+  const pValue = shuffleStats.filter((v) => v < observedChanges).length / replicates;
+  const pBrownian = bmStats.filter((v) => v > observedChanges).length / replicates;
+  return {
+    d,
+    pValue,
+    pBrownian,
+    tips: scored.size,
+    replicates,
+    seed,
+    observedChanges,
+    meanRandom,
+    meanBrownian,
+  };
 }

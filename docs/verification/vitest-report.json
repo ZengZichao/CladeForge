@@ -1,0 +1,26 @@
+{
+  "kind": "vitest-summary",
+  "generatedAt": "2026-12-09T18:09:06+08:00",
+  "command": "npx vitest run --reporter=json",
+  "snapshot": "v0.4.0",
+  "runtime": {
+    "node": "v20.20.2",
+    "platform": "darwin 27.2.0 arm64",
+    "r": "4.6.2 (ape 5.8.1, phangorn 2.12.1, caper 1.0.1)"
+  },
+  "totals": {
+    "testFiles": 133,
+    "testSuites": 475,
+    "tests": 1545,
+    "passed": 1539,
+    "failed": 0,
+    "skipped": 6,
+    "todo": 0,
+    "durationMs": 13728.5
+  },
+  "notes": [
+    "This is a summary, not the per-test reporter log.",
+    "The skipped cases are the six opt-in wall-clock checks; CLADEFORGE_TIMING_GATE was unset.",
+    "The path-relative full reporter log is kept with the review evidence outside the repository."
+  ]
+}

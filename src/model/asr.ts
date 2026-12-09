@@ -102,7 +102,9 @@ export type AsrWarningKind =
   /** Fewer than two tips carry an observation — nothing constrains a rate. */
   | 'no-usable-observations'
   /** Observed tips exist, but the rate profile is completely flat (no information). */
-  | 'flat-rate-profile';
+  | 'flat-rate-profile'
+  /** The 95% profile interval has no finite upper bound: a saturation plateau. */
+  | 'rate-upper-bound-unreached';
 
 export interface AsrWarning {
   kind: AsrWarningKind;
@@ -138,6 +140,25 @@ export interface AsrDisplayNode {
   uncertain: boolean;
 }
 
+export interface AsrRateProfile {
+  /** The log10 grid the profile was scanned on, with its log-likelihoods. */
+  grid: { log10Rate: number; logLikelihood: number }[];
+  /** The maximum sits on the first grid point (rate → 0 boundary). */
+  atLowerBound: boolean;
+  /** The maximum sits on the last grid point. */
+  atUpperBound: boolean;
+  /**
+   * The profile is (near-)flat above the optimum: the 95% interval has no
+   * finite upper bound. The point estimate then depends on where the search
+   * stopped inside the plateau, not on the data.
+   */
+  upperPlateau: boolean;
+  /** The 95% interval has no finite upper bound. */
+  upperBoundUndetermined: boolean;
+  /** Log-likelihood still available at the top of the grid relative to the optimum. */
+  plateauGain: number;
+}
+
 export interface AsrRateInfo {
   /** Fitted (or moment) rate in substitutions per unit branch length. */
   rate: number;
@@ -147,6 +168,14 @@ export interface AsrRateInfo {
   logLikelihood?: number;
   /** Profile-likelihood 95% interval for the ML rate (undefined otherwise). */
   logLikelihoodCi?: [number, number];
+  /** Shape of the ML profile (undefined for the moment estimator). */
+  profile?: AsrRateProfile;
+  /**
+   * False when the data do not identify the rate: a completely flat profile or
+   * a saturation plateau with no finite upper bound. A point estimate is still
+   * reported for continuity, but it must not be read as a measured rate.
+   */
+  identifiable?: boolean;
   /**
    * How sensitive the reconstruction is to the rate: the largest
    * total-variation distance between the reported posterior and the posterior
@@ -344,7 +373,7 @@ function mlRateEr(
   project: Project,
   ctxBase: Omit<PruningContext, 'logP'>,
   logPofRate: (rate: number) => (t: number) => number[][],
-): { rate: number; logLikelihood: number; ci: [number, number]; flat: boolean } {
+): { rate: number; logLikelihood: number; ci: [number, number]; flat: boolean; profile: AsrRateProfile } {
   // Grid + golden section over log10(rate). The grid comes FIRST, deliberately
   // in the reference implementation's bracket (log10 r ∈ [-12, 2], step 0.25):
   // on conflict-heavy data the profile has no interior maximum — it rises
@@ -366,8 +395,10 @@ function mlRateEr(
   // legitimate boundary optimum (unanimous data → rate ≈ 0) and must fit.
   let minVal = bestVal;
   let maxVal = bestVal;
+  const grid: { log10Rate: number; logLikelihood: number }[] = [];
   for (let x = -12; x <= 2.0001; x += gridStep) {
     const v = f(x);
+    grid.push({ log10Rate: x, logLikelihood: v });
     if (v > bestVal) {
       bestVal = v;
       bestLog = x;
@@ -376,8 +407,22 @@ function mlRateEr(
     if (v > maxVal) maxVal = v;
   }
   const flat = maxVal - minVal <= 1e-9 * (1 + Math.abs(maxVal));
+  const profileSkeleton = (ci: [number, number], logL: number): AsrRateProfile => ({
+    grid,
+    atLowerBound: Math.abs(bestLog - -12) <= 1e-9,
+    atUpperBound: bestLog >= 2 - 1e-9,
+    upperPlateau: !Number.isFinite(ci[1]),
+    upperBoundUndetermined: !Number.isFinite(ci[1]),
+    plateauGain: Math.max(0, maxVal - logL),
+  });
   if (flat) {
-    return { rate: Number.NaN, logLikelihood: bestVal, ci: [Number.NaN, Number.NaN], flat };
+    return {
+      rate: Number.NaN,
+      logLikelihood: bestVal,
+      ci: [Number.NaN, Number.NaN],
+      flat,
+      profile: profileSkeleton([Number.NaN, Number.NaN], bestVal),
+    };
   }
   let a = bestLog - gridStep;
   let b = bestLog + gridStep;
@@ -426,7 +471,7 @@ function mlRateEr(
     return (inner + outer) / 2;
   };
   const ci: [number, number] = [10 ** bisect(log10Rate, -1), 10 ** bisect(log10Rate, 1)];
-  return { rate, logLikelihood: logL, ci, flat };
+  return { rate, logLikelihood: logL, ci, flat, profile: profileSkeleton(ci, logL) };
 }
 
 export function reconstructMk(
@@ -639,7 +684,28 @@ export function reconstructMk(
         nodeIds: [],
       });
     }
-    rateInfo = { rate: ml.rate, method: 'ml', logLikelihood: ml.logLikelihood, logLikelihoodCi: ml.ci };
+    rateInfo = {
+      rate: ml.rate,
+      method: 'ml',
+      logLikelihood: ml.logLikelihood,
+      logLikelihoodCi: ml.ci,
+      profile: ml.profile,
+      identifiable: !ml.profile.upperPlateau,
+    };
+    // A saturation plateau is not a fitted rate. The estimate is kept (it is
+    // the left edge of the plateau the search landed on) but the run says so,
+    // so the panel cannot present it as a measured substitution rate.
+    if (ml.profile.upperPlateau) {
+      warnings.push({
+        kind: 'rate-upper-bound-unreached',
+        message: tr(
+          '速率剖面的 95% 区间没有有限上界：在高率一侧进入饱和平台，数据只给出下界，点估计是平台的搜索落点而非可识别速率。请把该速率读作“至少”并查看剖面，不要引用有效数字。',
+          'The 95% profile interval has no finite upper bound: the likelihood saturates on the high-rate side, so the data identify only a lower bound. The point estimate is where the search stopped inside the plateau, not an identified rate — read it as “at least” and do not quote significant digits.',
+        ),
+        count: 1,
+        nodeIds: [],
+      });
+    }
   } else {
     rateInfo = { rate: momentRate, method: 'moment' };
   }
@@ -753,11 +819,16 @@ export function reconstructMk(
   // Joint (Viterbi-style) MAP reconstruction: max-product over the same
   // messages, then traceback. Marginal and joint answers differ per node —
   // reporting which one a number came from is part of method honesty.
+  //
+  // `post` is already children-before-parents (the pruning order), so the
+  // down-pass MUST walk it forwards. The earlier loop ran it backwards and so
+  // visited the root first, reading `M.get(child)` before any child table
+  // existed: on every tree with an internal node that is `undefined`, and the
+  // joint option threw instead of returning a reconstruction.
   let joint: Map<NodeId, string> | undefined;
   if (options.joint) {
     const M = new Map<NodeId, number[]>();
-    for (let idx = post.length - 1; idx >= 0; idx -= 1) {
-      const n = post[idx];
+    for (const n of post) {
       const children = childrenOf(n);
       const arr = new Array<number>(k);
       if (children.length === 0) {
