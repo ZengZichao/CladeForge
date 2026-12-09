@@ -133,10 +133,11 @@ CladeForge 项目以 JSON 格式存储（`.cladeforge.json`），架构版本 `0
 - **v0.1.0：** [10.5281/zenodo.23053394](https://doi.org/10.5281/zenodo.23053394)
 - **v0.2.0：** 版本 DOI 由 Zenodo 在归档该发布版本时分配。
 - **v0.3.0：** [10.5281/zenodo.24108672](https://doi.org/10.5281/zenodo.24108672)（2026-11-10 归档）。
-- **v0.3.1：** 版本 DOI 由 Zenodo 在归档该发布版本时分配；在分配前请通过上方概念 DOI 引用。
+- **v0.3.1：** [10.5281/zenodo.24509529](https://doi.org/10.5281/zenodo.24509529)（2026-11-24 归档）。
+- **v0.4.0（本修订版）：** [10.5281/zenodo.25009019](https://doi.org/10.5281/zenodo.25009019)（2026-12-09 归档）。
 
-> Zeng, Z. (2026). *CladeForge* (Version v0.3.1) [Computer software]. Zenodo.
-> https://doi.org/10.5281/zenodo.23053393
+> Zeng, Z. (2026). *CladeForge* (Version v0.4.0) [Computer software]. Zenodo.
+> https://doi.org/10.5281/zenodo.25009019
 
 目前尚无可引用的论文条目。机器可读的引用信息见 [`CITATION.cff`](./CITATION.cff)。
 

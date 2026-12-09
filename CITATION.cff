@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 type: software
-message: "If you use CladeForge, please cite it as below. The DOI below is the concept DOI, which always resolves to the latest release; the version DOI for v0.4.0 is assigned by Zenodo when this release is archived; the archived v0.3.1 deposit is 10.5281/zenodo.24509529."
+message: "If you use CladeForge, please cite it as below. The concept DOI always resolves to the latest release; the version DOI for v0.4.0 is 10.5281/zenodo.25009019; the archived v0.3.1 deposit is 10.5281/zenodo.24509529."
 title: "CladeForge"
 authors:
   - given-names: Zichao
@@ -18,6 +18,9 @@ identifiers:
   - type: doi
     value: "10.5281/zenodo.23053393"
     description: "Concept DOI; always resolves to the latest archived release."
+  - type: doi
+    value: "10.5281/zenodo.25009019"
+    description: "Version DOI for v0.4.0 (2026-12-09)."
 abstract: "CladeForge is a local-first, cross-platform desktop application for building, annotating, and exporting phylogenetic trees with an integrated evolutionary semantic layer. It reframes the phylogenetic tree as a hypothesis scaffold for constructing, comparing, and refining evolutionary scenarios."
 keywords:
   - phylogenetics

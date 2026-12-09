@@ -147,10 +147,10 @@ concept DOI always resolves to the newest archived version.
 - **v0.2.0:** the version DOI is assigned by Zenodo when the release is archived.
 - **v0.3.0:** [10.5281/zenodo.24108672](https://doi.org/10.5281/zenodo.24108672) (archived 2026-11-10).
 - **v0.3.1:** [10.5281/zenodo.24509529](https://doi.org/10.5281/zenodo.24509529) (archived 2026-11-24).
-- **v0.4.0 (this revision):** the version DOI is assigned by Zenodo when this release is archived; until then, cite the concept DOI above and name the version in the reference.
+- **v0.4.0 (this revision):** [10.5281/zenodo.25009019](https://doi.org/10.5281/zenodo.25009019) (archived 2026-12-09).
 
 > Zeng, Z. (2026). *CladeForge* (Version v0.4.0) [Computer software]. Zenodo.
-> https://doi.org/10.5281/zenodo.23053393
+> https://doi.org/10.5281/zenodo.25009019
 
 No journal citation is available yet. The machine-readable form is in [`CITATION.cff`](./CITATION.cff).
 
