@@ -2,42 +2,45 @@
 # CladeForge reproducible-analysis script
 # Project : 非时间树示例
 # Format  : CladeForge project v0.2.0
-# Software: CladeForge 0.3.1 (this header is the provenance stamp a
-#           reproducibility checklist asks for: software version, generation
-#           time and the analysis parameters are printed beside the numbers)
+# Software: CladeForge 0.4.0
 # Generated: (timestamp omitted in fixture)
 #
 # PARAMETER SUMMARY (what the app used):
-#   * parsimony: tie-break = parent-state first, then tip frequency, then
-#     declaration order; the reported single path is ONE of possibly many
-#     equally parsimonious reconstructions.
-#   * Mk: each character's rate is the application's own fit (maximum-likelihood fit (1-D profile over the pruning likelihood)),
-#     baked in at generation time; the script replays that number instead of
-#     re-fitting, so its posteriors match what the app reported. Characters the
-#     app could not fit fall back to 1 / mean(branch length) with a printed
-#     note. Display threshold applied post hoc; the posterior is marginal
-#     (per-node), NOT joint.
-#   * The R implementation below computes the likelihood in ORDINARY space
-#     while the app runs in log-space: values agree to floating-point noise on
-#     modest trees but can drift on very large or very unbalanced ones.
-#   * Node ancestral states asserted by the user in CladeForge are IGNORED by
-#     the parsimony baseline (independent reference by design); the R script
-#     reproduces that baseline, not the user's hypotheses.
+#   * parsimony: generalised Sankoff. Tie-break = parent state first, then tip
+#     frequency, then declaration order. A polymorphic tip is a STATE SET and
+#     is scored by its cheapest member; Infinity in a step matrix is a FORBIDDEN
+#     transition and is written as Inf, never replaced by a unit cost.
+#   * Dollo: a binary character with model "dollo" runs a dedicated single-gain
+#     dynamic program (the derived state is gained once on the tree and lost
+#     thereafter). It is NOT a matrix Sankoff and is reproduced by
+#     dollo_sankoff() below. Other characters run the matrix Sankoff.
+#   * Mk: each character replays the rate the application used; the per-character
+#     provenance is printed below. A character the application refused is NOT
+#     re-run at another rate — it is skipped with its refusal reason.
+#   * The R likelihood is computed in ORDINARY space while the app runs in
+#     log-space: values agree to floating-point noise on modest trees but can
+#     drift on very large or very unbalanced ones.
+#   * Node ancestral states asserted by the user are IGNORED by the parsimony
+#     baseline (independent reference by design); the script reproduces that
+#     baseline, not the user's hypotheses.
+#
+# RATE PROVENANCE
+#   性状 1: r = 0.0000677833 (ml) — fitted at export time (ML)
+#   性状 2: r = 0.0000685678 (ml) — fitted at export time (ML)
 #
 # What this script reproduces, and what it does not:
 #   REPRODUCED (same algorithms as the application):
-#     * Sankoff parsimony with the project's step matrix (advisory baseline);
-#     * equal-rates Mk ancestral-state reconstruction (pruning + up-pass), i.e.
-#       the posterior probabilities the app reports.
+#     * Sankoff parsimony with the project's step matrix (advisory baseline),
+#       including forbidden transitions and polymorphic tips;
+#     * the single-gain Dollo DP for model:dollo binary characters;
+#     * equal-rates Mk ancestral-state reconstruction (pruning + up-pass).
 #   APPROXIMATED:
 #     * a PDF figure drawn from the same data — character-coloured tips,
 #       posterior pies, legend — in the project's cladogram layout
-#       (equal branch spacing, like the CladeForge cladogram (branch lengths ignored)). It is NOT a pixel copy of the on-screen figure: manual
-#       node positions, collapsed clades, custom reticulation edges, era bands
-#       and the interactive ladderising order are GUI state that ape does not
-#       consume. The topology, tip labels, states and posteriors are identical;
-#       the geometry is a same-data rendering.
-#   Branch lengths: present, used as given.
+#       (equal branch spacing, like the CladeForge cladogram (branch lengths ignored)). It is NOT a pixel copy: manual node positions, collapsed
+#       clades, custom reticulation edges, era bands and the interactive
+#       ladderising order are GUI state that ape does not consume.
+#   Branch lengths: present, used as given (recorded zeros kept as zeros).
 # Run with: Rscript this_file.R   (install.packages("ape") if needed)
 
 library(ape)
@@ -55,58 +58,52 @@ tree <- structure(
   class = "phylo"
 )
 
-# Branch lengths, with an explicit unit-length fallback: a cladogram-only project
-# serialises no lengths at all, and 1 / mean(NULL) would poison every
-# transition probability below.
+# Branch lengths: only a project with NO recorded lengths falls back to unit
+# lengths. A recorded zero is data (a synchronous divergence) and is kept.
 bl <- tree$edge.length
-if (is.null(bl) || !any(is.finite(bl) & bl > 0)) {
+if (is.null(bl)) {
   bl <- rep(1, nrow(tree$edge))
-  cat("NOTE: the tree carries no usable branch lengths; Mk probabilities and the\n")
+  cat("NOTE: the tree carries no branch lengths; Mk probabilities and the\n")
   cat("      figure use unit (equal) branch lengths, i.e. topology-only inference.\n\n")
+} else if (all(bl == 0)) {
+  cat("NOTE: every branch length is recorded as zero; the Mk transition matrix\n")
+  cat("      is the identity, so the rate is not identifiable from the data and\n")
+  cat("      the posteriors equal the tip likelihoods.\n\n")
 }
-
-# Equal-rates Mk rate: one expected substitution per mean branch, so the
-# transition probabilities are invariant to the tree's absolute scale. Every
-# length above is already resolved the way the application resolves it (a
-# recorded 0 is a real zero; unset / negative / non-finite became 1), so the mean
-# runs over ALL of them — filtering here would drop zero-length and unmeasured
-# edges from the average and make this script reconstruct at a different rate
-# than the application reports. Deriving it from the fallback-protected bl
-# above is what keeps the rate finite for a cladogram-only project.
-#
-# This fallback rate is used ONLY for a character the application itself could
-# not fit (NULL rate below); characters with a baked rate replay the
-# application's ML value, so the script's posteriors match the app's instead
-# of drifting with the branch-length mean.
-rate <- 1 / mean(bl)
-
 
 characters <- list(
   list(
     name = "性状 1",
     type = "discrete",
+    model = "unordered",
     states = c("状态 A", "状态 B", "状态 C"),
     colors = c("#7c3aed", "#0ea5e9", "#f59e0b"),
     cost = NULL,
     rate = 0.0000677833,
-    tips = c("Taxon_N" = "状态 A", "Taxon_O" = "状态 A", "Taxon_P" = "状态 B", "Taxon_Q" = "状态 B", "Taxon_R" = "状态 C", "Taxon_S" = "状态 C", "Taxon_T" = "状态 C", "Taxon_U" = "状态 C")
+    rateMethod = "ml",
+    rateSource = "fitted at export time (ML)",
+    refused = FALSE,
+    tips = list("Taxon_N" = c("状态 A"), "Taxon_O" = c("状态 A"), "Taxon_P" = c("状态 B"), "Taxon_Q" = c("状态 B"), "Taxon_R" = c("状态 C"), "Taxon_S" = c("状态 C"), "Taxon_T" = c("状态 C"), "Taxon_U" = c("状态 C"))
   ),
   list(
     name = "性状 2",
     type = "discrete",
+    model = "unordered",
     states = c("状态 A", "状态 B", "状态 C"),
     colors = c("#dc2626", "#f97316", "#22c55e"),
     cost = NULL,
     rate = 0.0000685678,
-    tips = c("Taxon_N" = "状态 C", "Taxon_O" = "状态 C", "Taxon_P" = "状态 C", "Taxon_Q" = "状态 C", "Taxon_R" = "状态 A", "Taxon_S" = "状态 A", "Taxon_T" = "状态 B", "Taxon_U" = "状态 B")
+    rateMethod = "ml",
+    rateSource = "fitted at export time (ML)",
+    refused = FALSE,
+    tips = list("Taxon_N" = c("状态 C"), "Taxon_O" = c("状态 C"), "Taxon_P" = c("状态 C"), "Taxon_Q" = c("状态 C"), "Taxon_R" = c("状态 A"), "Taxon_S" = c("状态 A"), "Taxon_T" = c("状态 B"), "Taxon_U" = c("状态 B"))
   )
 )
 
 # --- helpers ----------------------------------------------------------------
 
-## Equal-rates (ER) Mk transition matrix P(t): the same closed form used by
-## CladeForge's inference assistant. The rate is scaled by the mean branch
-## length so probabilities are invariant to the tree's absolute scale.
+## Equal-rates (ER) Mk transition matrix P(t), the same closed form used by
+## CladeForge's inference assistant.
 p_er <- function(t, k, rate) {
   e <- exp(-k * rate * t)
   P <- matrix(1 / k, k, k) - (1 / k) * e
@@ -114,19 +111,37 @@ p_er <- function(t, k, rate) {
   P
 }
 
-## Sankoff parsimony down/up pass. 'cost' is k x k; tips absent from tip_states
-## are treated as missing data.
+## Indices of a tip's observed state label(s); empty = missing data.
+tip_index <- function(tip_states, label, states) {
+  s <- tip_states[[label]]
+  if (is.null(s) || length(s) == 0) return(integer(0))
+  idx <- match(s, states)
+  idx[!is.na(idx)]
+}
+
+## Sankoff down/up pass with set-valued tips and forbidden (Inf) transitions.
+## 'cost' is k x k; a tip absent from tip_states is uninformative (missing).
+## The tie-break mirrors the application: parent state first, then the state
+## observed most often at the tips, then declaration order.
 sankoff <- function(tree, tip_states, states, cost) {
   ntip <- length(tree$tip.label)
   k <- length(states)
-  sidx <- setNames(seq_len(k), states)
-  x <- sidx[tip_states[tree$tip.label]]
   parent <- tree$edge[, 1]
   child <- tree$edge[, 2]
   kids <- split(child, parent)
   root <- setdiff(unique(parent), unique(child))
-  g <- matrix(0, nrow = ntip + tree$Nnode, ncol = k)
-  rownames(g) <- as.character(seq_len(ntip + tree$Nnode))
+  N <- ntip + tree$Nnode
+  g <- matrix(0, nrow = N, ncol = k)
+  rownames(g) <- as.character(seq_len(N))
+  tip_sets <- lapply(tree$tip.label, function(lab) tip_index(tip_states, lab, states))
+  ## Tip rows of the down-pass matrix: 0 for the observed set, Inf elsewhere.
+  for (v in seq_len(ntip)) {
+    xi <- tip_sets[[v]]
+    if (length(xi) > 0) {
+      g[v, ] <- Inf
+      g[v, xi] <- 0
+    }
+  }
   ## Down-pass: internal node indices decrease from root, so descending order
   ## visits children before parents.
   for (v in sort(as.integer(names(kids)), decreasing = TRUE)) {
@@ -134,9 +149,9 @@ sankoff <- function(tree, tip_states, states, cost) {
       total <- 0
       for (ch in kids[[as.character(v)]]) {
         if (ch <= ntip) {
-          xi <- x[[ch]]
-          if (is.na(xi)) next
-          total <- total + min(cost[i, ] + ifelse(seq_len(k) == xi, 0, Inf))
+          xi <- tip_sets[[ch]]
+          if (length(xi) == 0) next
+          total <- total + min(cost[i, xi])
         } else {
           total <- total + min(cost[i, ] + g[as.character(ch), ])
         }
@@ -144,56 +159,197 @@ sankoff <- function(tree, tip_states, states, cost) {
       g[as.character(v), i] <- total
     }
   }
-  ## Up-pass: assign each node a state minimising cost given its parent.
-  node_state <- integer(ntip + tree$Nnode)
+  ## Tip frequency for the tie-break: a polymorphic tip counts for each member.
+  tip_freq <- numeric(k)
+  for (xi in tip_sets) if (length(xi) > 0) for (j in xi) tip_freq[j] <- tip_freq[j] + 1
+  eps <- 1e-9
+  node_state <- integer(N)
+  tie_set <- vector("list", N)
   walk <- function(v, parent_state) {
     base <- if (parent_state == 0L) rep(0, k) else cost[parent_state, ]
     scores <- base + g[as.character(v), ]
-    best <- which.min(scores)
-    node_state[v] <<- best
-    for (ch in kids[[as.character(v)]]) {
-      if (ch > ntip) walk(ch, best)
+    best <- min(scores)
+    ## An all-Inf score row means NO assignment of states fits the matrix and
+    ## the tips (e.g. both directions forbidden). The app reports the model as
+    ## infeasible; the script must print the same Inf cost instead of dying in
+    ## which.min(integer(0)).
+    if (!is.finite(best)) {
+      node_state[v] <<- NA_integer_
+      tie_set[[v]] <<- integer(0)
+      for (ch in kids[[as.character(v)]]) walk(ch, 0L)
+      return(invisible(NULL))
     }
+    ties <- which(is.finite(scores) & abs(scores - best) <= eps * pmax(1, abs(best), abs(scores)))
+    chosen <- if (parent_state != 0L && parent_state %in% ties) {
+      parent_state
+    } else {
+      ties[which.max(tip_freq[ties])]
+    }
+    node_state[v] <<- chosen
+    tie_set[[v]] <<- ties
+    for (ch in kids[[as.character(v)]]) walk(ch, chosen)
   }
   walk(root, 0L)
-  list(cost = min(g[as.character(root), ]),
-       states = node_state, k = k)
+  list(cost = min(g[as.character(root), ]), states = node_state, ties = tie_set, k = k)
+}
+
+## Single-gain Dollo DP (Farris 1977): the derived state (2) is gained once on
+## the whole tree and lost any number of times. Enumerates the gain position;
+## only TIPS constrain the reconstruction, matching parsimony.ts.
+dollo_sankoff <- function(tree, tip_states, states) {
+  ntip <- length(tree$tip.label)
+  N <- ntip + tree$Nnode
+  parent <- tree$edge[, 1]
+  child <- tree$edge[, 2]
+  kids <- split(child, parent)
+  root <- setdiff(unique(parent), unique(child))
+  tip_sets <- lapply(tree$tip.label, function(lab) tip_index(tip_states, lab, states))
+  INF <- Inf
+  down <- matrix(0, nrow = N, ncol = 2)
+  forced1 <- integer(N)
+  forcedBelow <- integer(N)
+  ## Tip rows first: tips are not in the kids map (they have no children), so the
+  ## internal-node loop below would never visit them and every tip would stay
+  ## unconstrained at cost 0 — a one-gain tree then costs 0.
+  for (v in seq_len(ntip)) {
+    obs <- tip_sets[[v]]
+    forced1[v] <- if (length(obs) > 0 && !(1 %in% obs)) 1L else 0L
+    forcedBelow[v] <- forced1[v]
+    if (length(obs) > 0) {
+      down[v, 1] <- if (1 %in% obs) 0 else INF
+      down[v, 2] <- if (2 %in% obs) 0 else INF
+    }
+  }
+  post <- sort(as.integer(names(kids)), decreasing = TRUE)
+  for (v in post) {
+    ch <- kids[[as.character(v)]]
+    if (length(ch) == 0) {
+      # Internal nodes with no children cannot occur in a well-formed tree.
+    } else {
+      for (t in 1:2) {
+        s <- 0
+        for (c0 in ch) {
+          ## Post-gain model: 0 -> 1 forbidden, 1 -> 0 costs one loss.
+          vals <- if (t == 1) c(down[c0, 1], INF) else c(1 + down[c0, 1], down[c0, 2])
+          s <- s + min(vals)
+        }
+        down[v, t] <- s
+      }
+    }
+  }
+  for (v in post) {
+    forcedBelow[v] <- forced1[v] + sum(forcedBelow[kids[[as.character(v)]]])
+  }
+  totalForced <- forcedBelow[root]
+  noGain <- if (totalForced == 0) 0 else INF
+  ## Depth of each node (edges from the root).
+  depth <- rep(NA_integer_, N)
+  depth[root] <- 0L
+  queue <- root
+  while (length(queue) > 0) {
+    v <- queue[1]; queue <- queue[-1]
+    for (c0 in kids[[as.character(v)]]) {
+      if (is.na(depth[c0])) { depth[c0] <- depth[v] + 1L; queue <- c(queue, c0) }
+    }
+  }
+  cand_node <- integer(0); cand_cost <- numeric(0); cand_depth <- numeric(0)
+  if (is.finite(1 + down[root, 2])) {
+    cand_node <- root; cand_cost <- 1 + down[root, 2]; cand_depth <- 0L
+  }
+  for (v in seq_len(N)) {
+    if (v == root) next
+    if (forcedBelow[v] != totalForced) next
+    if (!is.finite(down[v, 2])) next
+    cand_node <- c(cand_node, v); cand_cost <- c(cand_cost, 1 + down[v, 2]); cand_depth <- c(cand_depth, depth[v])
+  }
+  best <- min(c(noGain, cand_cost))
+  if (!is.finite(best)) {
+    return(list(cost = INF, states = rep(NA_integer_, N), gain = NA_integer_, ties = vector("list", N)))
+  }
+  ## Shallowest optimal gain position.
+  gain <- NA_integer_
+  if (best < noGain) {
+    ok <- which(cand_cost == best)
+    gain <- cand_node[ok[which.min(cand_depth[ok])]]
+  }
+  ## Trait classes are the R state indices: 1 = ancestral (0), 2 = derived (1).
+  ## Mixing a 0/1 trait with these indices made a tip under the gain node read
+  ## parent state "0" and return NA (no admissible transition).
+  state <- integer(N)
+  tie_set <- vector("list", N)
+  if (is.na(gain)) {
+    state[] <- 1L
+    for (v in seq_len(N)) tie_set[[v]] <- 1L
+    return(list(cost = best, states = state, gain = NA_integer_, ties = tie_set))
+  }
+  ## Subtree of the gain.
+  inside <- logical(N)
+  stack <- gain
+  while (length(stack) > 0) {
+    v <- stack[1]; stack <- stack[-1]
+    if (inside[v]) next
+    inside[v] <- TRUE
+    stack <- c(stack, kids[[as.character(v)]])
+  }
+  ## M_POST[parent, child]: 0 -> 1 is forbidden, 1 -> 0 costs one loss.
+  M_POST <- matrix(c(0, INF, 1, 0), nrow = 2, byrow = TRUE)
+  pt <- rep(NA_integer_, N)
+  pt[root] <- 1L
+  ## Pre-order walk from the root.
+  stack <- root
+  while (length(stack) > 0) {
+    v <- stack[1]; stack <- stack[-1]
+    p <- pt[v]
+    if (!inside[v]) {
+      state[v] <- 1L
+      tie_set[[v]] <- 1L
+    } else if (v == gain) {
+      state[v] <- 2L
+      tie_set[[v]] <- 2L
+    } else {
+      cost_from <- function(t) M_POST[p, t] + down[v, t]
+      vals <- c(cost_from(1), cost_from(2))
+      bestv <- min(vals)
+      ties <- which(is.finite(vals) & abs(vals - bestv) <= 1e-9 * pmax(1, abs(bestv), abs(vals)))
+      state[v] <- if (p %in% ties) p else ties[1]
+      tie_set[[v]] <- ties
+    }
+    for (c0 in kids[[as.character(v)]]) pt[c0] <- state[v]
+    stack <- c(rev(kids[[as.character(v)]]), stack)
+  }
+  list(cost = best, states = state, gain = gain, ties = tie_set)
 }
 
 ## Equal-rates Mk marginal ancestral reconstruction: Felsenstein pruning
-## (down-pass) + parent/sibling up-pass, normal space. Uses the script-level
-## 'bl' (which already falls back to unit lengths when the tree has none) and the
-## 'rate' is passed per character: the application's own ML fit for that
-## character when it has one, else the 1 / mean usable branch length fallback.
-## For very large or very unbalanced trees prefer log-space implementations
-## (phangorn::ace, phytools).
+## (down-pass) + parent/sibling up-pass, normal space. Set-valued tips multiply
+## the likelihood of every member; a missing tip is uninformative.
 mk_asr <- function(tree, tip_states, states, rate) {
   ntip <- length(tree$tip.label)
   k <- length(states)
-  sidx <- setNames(seq_len(k), states)
-  x <- sidx[tip_states[tree$tip.label]]
   parent <- tree$edge[, 1]
   child <- tree$edge[, 2]
   kids <- split(seq_along(child), parent)  # edge-row indices per parent
   root <- setdiff(unique(parent), unique(child))
-  L <- matrix(1, nrow = ntip + tree$Nnode, ncol = k)
-  rownames(L) <- as.character(seq_len(ntip + tree$Nnode))
+  N <- ntip + tree$Nnode
+  tip_sets <- lapply(tree$tip.label, function(lab) tip_index(tip_states, lab, states))
+  L <- matrix(1, nrow = N, ncol = k)
+  rownames(L) <- as.character(seq_len(N))
   for (v in sort(as.integer(names(kids)), decreasing = TRUE)) {
     rows <- kids[[as.character(v)]]
     vec <- rep(1, k)
     for (r in rows) {
       ch <- child[r]
       m <- if (ch <= ntip) {
-        xi <- x[[ch]]
-        if (is.na(xi)) rep(1, k) else as.numeric(seq_len(k) == xi)
-      } else L[as.character(ch), ]
+        xi <- tip_sets[[ch]]
+        if (length(xi) == 0) rep(1, k) else as.numeric(seq_len(k) %in% xi)
+      } else L[ch, ]
       vec <- vec * (p_er(bl[r], k, rate) %*% m)
     }
     s <- sum(vec)
-    L[as.character(v), ] <- if (s > 0) vec / s else rep(1 / k, k)
+    L[v, ] <- if (s > 0) vec / s else rep(1 / k, k)
   }
-  G <- matrix(1 / k, nrow = ntip + tree$Nnode, ncol = k)
-  rownames(G) <- rownames(L)
+  G <- matrix(1 / k, nrow = N, ncol = k)
+  rownames(G) <- as.character(seq_len(N))
   for (v in sort(as.integer(names(kids)))) {
     rows <- kids[[as.character(v)]]
     for (r in rows) {
@@ -204,24 +360,23 @@ mk_asr <- function(tree, tip_states, states, rate) {
         ch2 <- child[r2]
         if (ch2 == ch) next
         m2 <- if (ch2 <= ntip) {
-          xi <- x[[ch2]]
-          if (is.na(xi)) rep(1, k) else as.numeric(seq_len(k) == xi)
-        } else L[as.character(ch2), ]
+          xi <- tip_sets[[ch2]]
+          if (length(xi) == 0) rep(1, k) else as.numeric(seq_len(k) %in% xi)
+        } else L[ch2, ]
         sib_msg <- sib_msg * (p_er(bl[r2], k, rate) %*% m2)
       }
-      G[as.character(ch), ] <- p_er(bl[r], k, rate) %*% (G[as.character(v), ] * sib_msg)
-      G[as.character(ch), ] <- G[as.character(ch), ] / sum(G[as.character(ch), ])
+      G[ch, ] <- p_er(bl[r], k, rate) %*% (G[v, ] * sib_msg)
+      G[ch, ] <- G[ch, ] / sum(G[ch, ])
     }
   }
   post <- L * G
-  post <- post / rowSums(post)
-  list(posterior = post)
+  post / rowSums(post)
 }
 
 # --- analysis ---------------------------------------------------------------
 
 cat("CladeForge reproducible analysis\n")
-cat("Tree:", Ntip(tree), "tips,", tree$Nnode, "internal nodes\n\n")
+cat("Tree:", ntip <- length(tree$tip.label), "tips,", tree$Nnode, "internal nodes\n\n")
 
 internal_nodes <- (length(tree$tip.label) + 1):(length(tree$tip.label) + tree$Nnode)
 
@@ -231,23 +386,37 @@ for (ch in characters) {
     cat("   continuous or single-state: exported as data only\n\n")
     next
   }
-  scored <- ch$tips[names(ch$tips) %in% tree$tip.label]
+  scored <- ch$tips[intersect(names(ch$tips), tree$tip.label)]
   cost <- ch$cost
   if (is.null(cost)) {
     k <- length(ch$states)
     cost <- matrix(1, k, k); diag(cost) <- 0
   }
-  sp <- sankoff(tree, scored, ch$states, cost)
-  cat(sprintf("   Sankoff minimum cost: %g (step-matrix units)\n", sp$cost))
-  ch_rate <- if (is.null(ch$rate)) {
-    cat(sprintf("   NOTE: the application could not fit a rate for this character; using 1 / mean(branch length) = %g\n", rate))
-    rate
-  } else ch$rate
-  asr <- mk_asr(tree, scored, ch$states, ch_rate)
-  cat("   Mk posterior at each internal node (states:",
-      paste(ch$states, collapse = " / "), ")\n")
-  print(round(asr$posterior[as.character(internal_nodes), , drop = FALSE], 3))
-  cat("\n")
+  if (identical(ch$model, "dollo") && length(ch$states) == 2) {
+    dp <- dollo_sankoff(tree, scored, ch$states)
+    cat(sprintf("   Dollo minimum cost (single gain): %g\n", dp$cost))
+    cat("   Reconstructed states (tips 1..", length(tree$tip.label), ", then internals):\n", sep = "")
+    cat(paste(dp$states, collapse = " "), "\n")
+    if (!is.na(dp$gain)) cat("   Gain on the branch entering node", dp$gain, "\n")
+  } else {
+    sp <- sankoff(tree, scored, ch$states, cost)
+    cat(sprintf("   Sankoff minimum cost: %g (step-matrix units)\n", sp$cost))
+    cat("   Reconstructed states (tips 1..", length(tree$tip.label), ", then internals):\n", sep = "")
+    cat(paste(sp$states, collapse = " "), "\n")
+  }
+  if (isTRUE(ch$refused)) {
+    # Parsimony/Dollo does not need a rate; only the Mk leg is refused. Running
+    # the Mk leg at a substituted rate would make the script disagree with the
+    # app, so it is skipped with the app's own reason.
+    cat("   Mk: NOT RE-RUN:", ch$refuseReason, "\n")
+    cat("   (The parsimony/Dollo baseline above does not depend on the rate.)\n\n")
+  } else {
+    cat("   Mk posterior at each internal node (states:",
+        paste(ch$states, collapse = " / "), ")\n")
+    asr <- mk_asr(tree, scored, ch$states, ch$rate)
+    print(round(asr[as.character(internal_nodes), , drop = FALSE], 3))
+    cat("\n")
+  }
 }
 
 # --- figure -----------------------------------------------------------------
@@ -256,10 +425,17 @@ for (ch in characters) {
 # layout the project is displayed as. Manual positions / collapsed clades /
 # custom edges / era bands are GUI-only and are not reproduced here.
 
-discrete <- Filter(function(ch) ch$type == "discrete" && length(ch$states) >= 2, characters)
+discrete <- Filter(function(ch) ch$type == "discrete" && length(ch$states) >= 2 &&
+                     !isTRUE(ch$refused), characters)
 
-# cairo_pdf renders unicode labels reliably; use pdf() if cairo is unavailable.
-cairo_pdf("cladeforge_reconstruction.pdf", width = 9, height = 7)
+# cairo_pdf renders unicode labels reliably; pdf() is the documented fallback
+# when the R build has no cairo support (capabilities("cairo") is FALSE).
+if (isTRUE(capabilities("cairo"))) {
+  cairo_pdf("cladeforge_reconstruction.pdf", width = 9, height = 7)
+} else {
+  cat("NOTE: this R build has no cairo support; using pdf() instead.\n")
+  pdf("cladeforge_reconstruction.pdf", width = 9, height = 7)
+}
 par(mar = c(2, 1, 2, 2), xpd = NA)
 cat("Figure layout: type = cladogram, use.edge.length = FALSE",
     "(equal branch spacing, like the CladeForge cladogram (branch lengths ignored))\n")
@@ -271,18 +447,20 @@ title(main = "非时间树示例", cex.main = 1.0)
 
 if (length(discrete) > 0) {
   main <- discrete[[1]]
-  scored <- main$tips[names(main$tips) %in% tree$tip.label]
+  scored <- main$tips[intersect(names(main$tips), tree$tip.label)]
   k <- length(main$states)
-  cost <- main$cost
-  if (is.null(cost)) { cost <- matrix(1, k, k); diag(cost) <- 0 }
-
-  tip_col <- rep("#6b7280", Ntip(tree))
+  tip_col <- rep("#6b7280", length(tree$tip.label))
   names(tip_col) <- tree$tip.label
-  for (lab in names(scored)) tip_col[[lab]] <- main$colors[[match(scored[[lab]], main$states)]]
+  for (lab in names(scored)) {
+    st <- scored[[lab]]
+    if (length(st) == 1) {
+      idx <- match(st, main$states)
+      if (!is.na(idx)) tip_col[[lab]] <- main$colors[[idx]]
+    }
+  }
   tiplabels(pch = 16, col = tip_col, cex = 1.4, offset = 0.15)
-
-  asr <- mk_asr(tree, scored, main$states, if (is.null(main$rate)) rate else main$rate)
-  nodelabels(node = internal_nodes, pie = asr$posterior[as.character(internal_nodes), , drop = FALSE],
+  asr <- mk_asr(tree, scored, main$states, main$rate)
+  nodelabels(node = internal_nodes, pie = asr[as.character(internal_nodes), , drop = FALSE],
              piecol = main$colors, cex = 0.7)
   legend("topleft", legend = main$states, fill = main$colors,
          title = main$name, bty = "n", cex = 0.8)

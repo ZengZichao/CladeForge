@@ -80,8 +80,8 @@
 | NEXUS | NEXUS | NEXUS | Nexus |
 | Newick | Newick | Newick | — |
 | NeXML | NeXML | NeXML | — |
-| MrBayes | MrBayes | MrBayes | MrBayes block（闸门禁；MrBayes 用 NEXUS 块配置）、mrbayes（小写） |
-| BEAST | BEAST | BEAST | BEAST block（闸门禁；BEAST 用 XML 配置）、beast（小写） |
+| MrBayes | MrBayes | MrBayes | MrBayes block（规范写法；MrBayes 用 NEXUS 块配置）、mrbayes（小写） |
+| BEAST | BEAST | BEAST | BEAST block（规范写法；BEAST 用 XML 配置）、beast（小写） |
 | ICS | International Chronostratigraphic Chart (ICS) | 国际年代地层表（ICS） | — |
 | Ma | Ma (mega-annum) | Ma（百万年前） | Mya、ma |
 | Myr | Myr (million years) | Myr（百万年，持续时间） | 与 Ma 等同 |
@@ -151,7 +151,7 @@
 
 ### 闸门已拦截、现补为正式条目
 
-| 闸门禁词 | 规范 English | 规范中文 | 说明 |
+| 受检查的禁用词 | 规范 English | 规范中文 | 说明 |
 |---|---|---|---|
 | 观感 | appearance | 外观 | 指树的可视呈现（`S.layoutPanel.supportThresholdNoData` 已用「外观」） |
 | 推理 | inference | 推断 | 统计 / 祖先状态语境；「推理」只在描述模型逻辑时使用 |

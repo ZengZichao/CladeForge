@@ -44,7 +44,7 @@ describe('the reconciliation sample descriptor', () => {
 
 describe('the reconciliation sample document', () => {
   const project = createReconciliationSample();
-  const costs = project.reconCosts ?? { dup: 1, transfer: 2, loss: 1 };
+  const costs = project.reconCosts ?? { dup: 1, transfer: 1, loss: 1 };
 
   it('ships exactly two gene trees, both strictly binary and layable', () => {
     expect(project.geneTrees).toHaveLength(2);

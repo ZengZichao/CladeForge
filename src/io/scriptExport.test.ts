@@ -31,8 +31,9 @@ describe('buildRScript', () => {
       `matrix(c(${flat}), nrow = ${matrixChar.states.length}, byrow = TRUE)`,
     );
     expect(script).not.toContain('cost = NULL'); // the character does declare one
-    // Named tip assignment (R syntax)
-    expect(script).toMatch(/"Taxon_G" = "状态 A"/);
+    // Named tip assignment (R syntax). Every value is a state SET so that a
+    // polymorphic tip exports with the same semantics the app scores.
+    expect(script).toMatch(/"Taxon_G" = c\("状态 A"\)/);
   });
 
   it('only depends on ape and defines the parsimony + Mk ASR functions', () => {
@@ -53,42 +54,31 @@ describe('buildRScript', () => {
   });
 
   /**
-   * `rate <- 1 / mean(bl)` must survive alongside the unit-length fallback: if the
-   * binding goes missing, `rate` is UNBOUND and the exported script dies with
-   * "object 'rate' not found" on EVERY project — worse than the branch-length-free
-   * case it was written to handle. Grepping for function definitions cannot see
-   * that, so this checks every name `mk_asr` actually uses is bound somewhere.
+   * The script must not read a name it never binds. Rates are per character now
+   * (the application's own retained fit, or a fresh ML fit at export time), so
+   * `mk_asr` takes the rate as an argument; `bl` and `p_er` remain script-level.
    */
-  it('binds every script-level name mk_asr reads, rate included', () => {
+  it('binds every script-level name mk_asr reads', () => {
     const script = buildRScript(createSampleProject());
     const body = /mk_asr <- function\(([^)]*)\)\s*\{([\s\S]*?)\n\}\n/.exec(script);
     expect(body, 'mk_asr must be emitted as a single top-level function').toBeTruthy();
     const [, params, code] = body!;
 
-    // Top-level bindings the generated script actually creates.
     const assigned = new Set<string>();
     for (const m of script.matchAll(/^([A-Za-z._][\w.]*)\s*<?-?\s*<-\s/gm)) assigned.add(m[1]);
 
-    // The names mk_asr reads from OUTSIDE itself. `bl` and `rate` are the two that
-    // must never be dropped; `p_er` is the helper defined above it.
-    for (const name of ['bl', 'rate', 'p_er']) {
+    for (const name of ['bl', 'p_er']) {
       expect(code, `mk_asr should still call/use ${name}`).toMatch(new RegExp(`\\b${name}\\b`));
       expect(assigned.has(name), `${name} is read by mk_asr but never bound`).toBe(true);
     }
     expect(params.replace(/\s/g, '')).toBe('tree,tip_states,states,rate');
-    // The rate FALLBACK definition and what it depends on. `rate` is the
-    // per-character application fit passed as an argument; this script-level
-    // binding is the fallback for a character the app could not fit. Averaging
-    // only the positive lengths would let a project with a recorded 0 (a
-    // synchronous divergence, which the application keeps and averages over)
-    // or an unset length reconstruct at a DIFFERENT rate than the app reports.
-    // The lengths are resolved before they are emitted, so the mean runs over
-    // all of them.
-    expect(script).toMatch(/^rate <- 1 \/ mean\(bl\)$/m);
+    // A rate is carried per character and the analysis loop passes it in.
+    expect(script).toMatch(/^ {4}rate = /m);
+    expect(script).toMatch(/mk_asr\(tree, scored, ch\$states, ch\$rate\)/);
+    // The branch-length vector comes from the tree, with a unit fallback only
+    // when the project has NO lengths at all.
     expect(script).toMatch(/^bl <- tree\$edge\.length$/m);
     expect(script).toMatch(/^\s*bl <- rep\(1, nrow\(tree\$edge\)\)$/m);
-    // `rate` must be bound BEFORE mk_asr is ever invoked, i.e. at script level.
-    expect(script.indexOf('rate <- 1')).toBeLessThan(script.indexOf('mk_asr(tree'));
   });
 
   it('announces the unit-length fallback and the figure caveat', () => {
@@ -96,11 +86,17 @@ describe('buildRScript', () => {
     expect(noLengths).toMatch(/is\.null\(bl\)/);
     expect(noLengths).toMatch(/bl <- rep\(1, nrow\(tree\$edge\)\)/);
     expect(noLengths).toMatch(/Branch lengths: ABSENT/);
-    expect(noLengths).toMatch(/rate <- 1 \/ mean\(bl\)/);
+    // A recorded zero is data: an all-zero tree keeps its edge.length and says
+    // the rate is not identifiable, instead of falling into the unit fallback.
     const withLengths = buildRScript(createSampleProject());
     expect(withLengths).toMatch(/Branch lengths: present/);
+    const zeroed = createSampleProject();
+    for (const n of Object.values(zeroed.nodes)) if (n.parentId) n.branchLength = 0;
+    const zeroScript = buildRScript(zeroed);
+    expect(zeroScript).toMatch(/edge\.length = c\(0, 0/);
+    expect(zeroScript).toMatch(/every branch length is recorded as zero/);
     // The header states its own scope: the PDF reproduces the graphic, not more.
-    expect(withLengths).toMatch(/It is NOT a pixel copy of the on-screen figure/);
+    expect(withLengths).toMatch(/It is NOT a pixel copy/);
     expect(withLengths).toMatch(/REPRODUCED/);
     expect(withLengths).toMatch(/APPROXIMATED/);
   });
@@ -211,13 +207,84 @@ describe('buildRScript', () => {
     const labels = script.match(/tip\.label = c\(([^)]*)\)/)!;
     const names = labels[1].split(',').map((s) => s.trim().replace(/^"|"$/g, ''));
     expect(new Set(names).size).toBe(names.length); // every tip still addressable
-    const stateKeys = [...script.matchAll(/tips = c\(([^)]*)\)/g)].flatMap((m) =>
-      m[1]
-        .split(',')
-        .map((kv) => kv.split('=')[0].trim().replace(/^"|"$/g, ''))
-        .filter(Boolean),
+    const stateKeys = [...script.matchAll(/tips = list\(([\s\S]*?)\)\n {2}\)/g)].flatMap((m) =>
+      [...m[1].matchAll(/(?:"([^"]*)"|([A-Za-z0-9_.-]+))\s*=\s*c\(/g)].map((kv) =>
+        (kv[1] ?? kv[2]).trim(),
+      ),
     );
     for (const n of names) expect(stateKeys).toContain(n);
     expect(names).toContain('Taxon_A_2');
+  });
+
+  // Forbidden transitions and polymorphic tips are the two legal inputs the R
+  // exporter used to change silently. Both now survive into the script.
+  it('keeps Infinity as Inf and set-valued tips as state sets', () => {
+    const p = createSampleProject();
+    const c = p.characters.find((x) => x.costMatrix && x.states.length >= 3)!;
+    const rows = c.costMatrix!.map((r) => [...r]);
+    rows[0][2] = Infinity; // A -> C forbidden (e.g. a Dollo-like polarity)
+    c.costMatrix = rows;
+    const tip = Object.values(p.nodes).find((n) => n.childrenIds.length === 0)!;
+    tip.charStates = { ...tip.charStates, [c.id]: [c.states[0].id, c.states[1].id] };
+    const script = buildRScript(p);
+    const block = script.match(/cost = matrix\(c\(([^)]*)\), nrow = (\d+)/)!;
+    const cells = block[1].split(',').map((s) => s.trim());
+    // Row-major: cell 0*3+2 must be the forbidden one.
+    expect(cells[2]).toBe('Inf');
+    expect(script).toContain(`"${tip.label}" = c("${c.states[0].label}", "${c.states[1].label}")`);
+  });
+
+  it('exports Dollo characters with the global single-gain DP, not matrix Sankoff', () => {
+    const p = createSampleProject();
+    const c = p.characters.find((x) => x.type === 'discrete' && x.states.length >= 2)!;
+    c.model = 'dollo';
+    c.states = c.states.slice(0, 2);
+    for (const n of Object.values(p.nodes)) {
+      if (n.charStates?.[c.id] !== undefined) {
+        n.charStates = { ...n.charStates, [c.id]: String(n.charStates[c.id]) };
+      }
+    }
+    const script = buildRScript(p);
+    expect(script).toContain('dollo_sankoff <- function');
+    expect(script).toMatch(/model = "dollo"/);
+    expect(script).toContain('Dollo minimum cost (single gain)');
+  });
+
+  it('replays the rate of a retained analysis instead of silently re-fitting', () => {
+    const p = createSampleProject();
+    const c = p.characters.find((x) => x.type === 'discrete' && x.states.length >= 2)!;
+    p.analysisResults = [
+      {
+        id: 'r1',
+        kind: 'asr',
+        fingerprint: 'fp',
+        method: 'Mk',
+        params: { rate: 0.375, rateMethod: 'moment' },
+        characterIds: [c.id],
+        version: '0.3.1',
+        createdAt: '2026-01-02T03:04:05.000Z',
+        payload: {},
+      },
+    ];
+    const script = buildRScript(p);
+    expect(script).toMatch(/rate = 0\.375000,\s*rateMethod = "moment"/);
+    expect(script).toMatch(/retained MOMENT result recorded 2026-01-02T03:04:05\.000Z/);
+  });
+
+  it('marks an unfittable character as refused instead of substituting another rate', () => {
+    const p = createSampleProject();
+    const c = p.characters.find((x) => x.type === 'discrete' && x.states.length >= 2)!;
+    // Every tip observed as the FULL state set carries no information: the
+    // likelihood is the same at every rate, the app reports flat-rate-profile
+    // and refuses an estimate.
+    for (const n of Object.values(p.nodes)) {
+      if (n.childrenIds.length === 0) {
+        n.charStates = { ...n.charStates, [c.id]: c.states.map((st) => st.id) };
+      }
+    }
+    const script = buildRScript(p);
+    expect(script).toMatch(/REFUSED/);
+    expect(script).toMatch(/NOT RE-RUN/);
+    expect(script).not.toMatch(/rate <- 1 \/ mean\(bl\)/);
   });
 });

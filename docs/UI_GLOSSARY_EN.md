@@ -43,7 +43,7 @@
 | gene tree | gene tree | 基因树 | avoid 树库 ("tree library") as a panel heading |
 | species tree | species tree | 物种树 | — |
 | mapping | mapping | 映射 | avoid 定位 used to mean "mapping" (the locate/jump sense, as in 「定位到节点」 or 「点击定位」, is legitimate) |
-| unmapped | unmapped | 未映射 | avoid 未解析 (already gated — see the Synchronisation section: no mapping ⇒ 未映射, unresolved topology ⇒ 多歧分支, mapped but with no inferred event yet ⇒ 事件未定) |
+| unmapped | unmapped | 未映射 | avoid 未解析 (already enforced — see the Synchronisation section: no mapping ⇒ 未映射, unresolved topology ⇒ 多歧分支, mapped but with no inferred event yet ⇒ 事件未定) |
 | polytomy | polytomy | 多歧分支 | avoid 多叉, 多分叉 |
 | embedded view | embedded view (embedded layout) | 嵌套视图 | avoid 嵌入式视图, 内嵌视图 |
 | side-by-side view | side-by-side view | 并排对照（视图） | avoid 双窗格视图 in UI strings (acceptable in descriptive prose) |
@@ -83,8 +83,8 @@
 | NEXUS | NEXUS | NEXUS | avoid Nexus |
 | Newick | Newick | Newick | — |
 | NeXML | NeXML | NeXML | — |
-| MrBayes | MrBayes | MrBayes | avoid "MrBayes block" (gated; MrBayes is configured via NEXUS blocks), mrbayes (lower case) |
-| BEAST | BEAST | BEAST | avoid "BEAST block" (gated; BEAST is configured via XML), beast (lower case) |
+| MrBayes | MrBayes | MrBayes | avoid "MrBayes block" (the canonical form; MrBayes is configured via NEXUS blocks), mrbayes (lower case) |
+| BEAST | BEAST | BEAST | avoid "BEAST block" (the canonical form; BEAST is configured via XML), beast (lower case) |
 | ICS | International Chronostratigraphic Chart (ICS) | 国际年代地层表（ICS） | — |
 | Ma | Ma (mega-annum) | Ma（百万年前） | avoid Mya, ma |
 | Myr | Myr (million years) | Myr（百万年，持续时间） | avoid treating it as equivalent to Ma |
@@ -160,15 +160,15 @@
     word added or changed on either side is mirrored on the other side in the same change (see the
     next section).
 
-## Glossary and copy-gate synchronisation
+## Glossary and copy-consistency synchronisation
 
-The gate (the banned-Chinese-word array in `src/ui/copyQuality.test.ts`) and the Avoid column of
+The check (the banned-Chinese-word array in `src/ui/copyQuality.test.ts`) and the Avoid column of
 the table above previously had gaps in both directions. They are now closed with formal entries,
 and both sides take this section as authoritative.
 
-### Banned by the gate, now formalised as table entries
+### Banned by the check, now formalised as table entries
 
-| Gate-banned 中文 | Canonical English (UI) | Canonical 中文 | Note |
+| Banned by the check (中文) | Canonical English (UI) | Canonical 中文 | Note |
 |---|---|---|---|
 | 观感 | appearance | 外观 | refers to the tree's visual presentation (`S.layoutPanel.supportThresholdNoData` already uses 外观) |
 | 推理 | inference | 推断 | statistical / ancestral-state contexts; 推理 is only used when describing a model's logic |
@@ -179,22 +179,22 @@ and both sides take this section as authoritative.
 | 基部分支 | basal branch | 近根枝 | descriptive wording only: neither 近根枝 nor 靠近根的枝 occurs in any shipped UI string, `copyQuality.test.ts` pins that `S.notify.outgroupNoOp` carries neither 基部 nor basal, and 枝 is never written as 分支 |
 | 未解析 | unresolved / unmapped | 未映射（基因节点无映射）；多歧分支（拓扑未解决）；事件未定（a mapped gene node with no inferred event yet; the name of that state in this table, not a shipped label — what ships is the legend `S.recon.legendInferred`, 「显示推断（虚线，不写入假说）」 / `Display-inferred (dashed, not stored)`, and `src/io/embeddedReconExport.ts` writes 「显示推断（虚线，不写入假说）/ display-inferred」 into exported figures; both name the display treatment, not the state） | the three senses differ; none of them may be written 未解析 |
 
-### Banned in the table, not yet enforced by the gate
+### Banned in the table, not yet enforced by the check
 
 Of the terms banned in the Avoid column, only 样例 (see the sample / fixture row) still has no
-counterpart in the gate array; whoever maintains `copyQuality.test.ts` adds it. The others are in
-`FORBIDDEN_ZH` and enforced by the gate: 嵌入式视图 and 内嵌视图 (see the embedded view row),
+counterpart in the check array; whoever maintains `copyQuality.test.ts` adds it. The others are in
+`FORBIDDEN_ZH` and enforced by the check: 嵌入式视图 and 内嵌视图 (see the embedded view row),
 泳道 and 轨道 (see the lane row), 枢纽条 (see the hub bar row), 弧线 (see the transfer arc row),
 外类群 (see the outgroup row) and 字符 (see the character row).
 
 ### Sync procedure
 
 1. Adding a banned word: first register it in the Avoid column of the relevant row, then add it to
-   the gate array — both in the same change.
+   the check array — both in the same change.
 2. Lifting or renaming a ban: first confirm the UI strings all use the canonical terms
    (`npm test` passes), then delete the entry on both sides at once.
-3. The gate only carries hard "present ⇒ fail" constraints; context-dependent cases (e.g.
+3. The check only carries hard "present ⇒ fail" constraints; context-dependent cases (e.g.
    枝上位置 violating only inside certain phrases) stay in the table for reviewers to judge and are
-   not forced into the gate.
-4. Run `npm test` after every change; if this table and the gate disagree, the table is the
-   normative source and the gate aligns to it.
+   not forced into the check.
+4. Run `npm test` after every change; if this table and the check disagree, the table is the
+   normative source and the check aligns to it.

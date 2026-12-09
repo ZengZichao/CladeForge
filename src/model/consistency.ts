@@ -252,10 +252,13 @@ export function checkConsistency(project: Project, character: Character): Consis
   // Uses the tie-broken MP path (`chosen`), never `states[0]`, so the count
   // follows the documented tie-break instead of state declaration order. The
   // wording follows the character's MODEL: "may violate irreversibility" is only
-  // meaningful for an irreversible (Dollo/ordered) coding — plain unordered
-  // Fitch does not forbid reversals, so the observation is plain parallelism/
-  // convergence there.
-  const modelIsIrreversible = character.model === 'dollo' || character.model === 'wagner';
+  // meaningful for a truly irreversible coding (Dollo: the derived state may be
+  // gained once and is lost thereafter). Wagner is ORDERED, not irreversible:
+  // its |i − j| matrix allows reversals and merely makes longer leaps dearer,
+  // so a reversal there is a priced change, not evidence against the model.
+  // Plain unordered Fitch forbids nothing either.
+  const modelIsIrreversible = character.model === 'dollo';
+  const modelIsOrdered = character.model === 'wagner';
   const gains = new Map<string, number>();
   for (const childId of mp.changeBranches) {
     const to = mp.chosen.get(childId);
@@ -268,13 +271,18 @@ export function checkConsistency(project: Project, character: Character): Consis
         severity: 'info',
         message: modelIsIrreversible
           ? tr(
-              `状态「${label(sid)}」在简约重建下独立出现约 ${count} 次（同塑/回复）。本性状采用不可逆模型，请确认这些回复是否动摇不可逆假设。`,
-              `State “${label(sid)}” independently arises ≈${count} times in the MP reconstruction (homoplasy/reversal). This character uses an irreversible model — please check whether these reversals undermine that assumption.`,
+              `状态「${label(sid)}」在简约重建下独立出现约 ${count} 次（同塑/回复）。本性状采用不可逆（Dollo）模型，请确认这些回复是否动摇不可逆假设。`,
+              `State “${label(sid)}” independently arises ≈${count} times in the MP reconstruction (homoplasy/reversal). This character uses the irreversible Dollo model — please check whether these reversals undermine that assumption.`,
             )
-          : tr(
-              `状态「${label(sid)}」在简约重建下独立出现 ${count} 次（平行/演化，同塑）。无序模型不禁止回复，这不构成对不可逆性的质疑。`,
-              `State “${label(sid)}” arises independently ${count} times in the MP reconstruction (parallelism/convergence, homoplasy). An unordered model does not forbid reversals, so this is not an irreversibility concern.`,
-            ),
+          : modelIsOrdered
+            ? tr(
+                `状态「${label(sid)}」在简约重建下独立出现 ${count} 次（同塑）。有序（Wagner）模型允许回复，只是按状态距离计价，因此这不构成对不可逆性的质疑。`,
+                `State “${label(sid)}” arises independently ${count} times in the MP reconstruction (homoplasy). The ordered Wagner model permits reversals and merely prices them by state distance, so this is not an irreversibility concern.`,
+              )
+            : tr(
+                `状态「${label(sid)}」在简约重建下独立出现 ${count} 次（平行/演化，同塑）。无序模型不禁止回复，这不构成对不可逆性的质疑。`,
+                `State “${label(sid)}” arises independently ${count} times in the MP reconstruction (parallelism/convergence, homoplasy). An unordered model does not forbid reversals, so this is not an irreversibility concern.`,
+              ),
         tag: tr('同塑', 'Homoplasy'),
       });
     }

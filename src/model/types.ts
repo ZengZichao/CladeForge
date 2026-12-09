@@ -514,6 +514,13 @@ export interface ReconOptions {
   freeRoot?: boolean;
   /** Extra cost charged when the (free) root placement implies a transfer. Default 0. */
   rootTransferCost?: number;
+  /** Charge for the existence of the family (a gene-origin event). Default 0. */
+  originCost?: number;
+  /**
+   * Use species-node ages where both sides of a transfer carry one. Default
+   * true; a tree without ages falls back to the topological rule per pair.
+   */
+  timeAware?: boolean;
   /**
    * Tie-break priority among equal-cost event classes at one cell. Absent =
    * the documented `duplication > speciation > transfer`. Microbial studies

@@ -413,4 +413,81 @@ describe('asr — display threshold', () => {
     // Zero mass is never drawn, however permissive the threshold is.
     expect(applyDisplayThreshold([1, 0], ['a', 'b'], 0).shown).toEqual([0]);
   });
+
+  it('computes a joint MAP by a children-first max-product pass (no root-first read)', () => {
+    // Regression: the down-pass walked the post-order array BACKWARDS, so the
+    // root was visited first and its children's tables did not exist yet. The
+    // joint option threw on every tree with an internal node.
+    const p = createEmptyProject();
+    const [n1, n2] = addChildren(p, p.rootId, 2);
+    const [A, B] = addChildren(p, n1, 2);
+    const [C, D] = addChildren(p, n2, 2);
+    const c = twoState();
+    p.characters.push(c);
+    for (const id of [n1, n2, A, B, C, D]) p.nodes[id].branchLength = 0.2;
+    p.nodes[A].charStates = { c1: 'a' };
+    p.nodes[B].charStates = { c1: 'a' };
+    p.nodes[C].charStates = { c1: 'b' };
+    p.nodes[D].charStates = { c1: 'b' };
+
+    const res = reconstructMk(p, c, { model: 'ER', threshold: 0.1, joint: true })!;
+    expect(res.joint).toBeDefined();
+    for (const id of [p.rootId, n1, n2, A, B, C, D]) expect(res.joint!.get(id)).toBeDefined();
+
+    // Brute-force joint maximum over the three internal nodes (2^3 assignments).
+    const rate = res.rate.rate;
+    const P = (t: number): number[][] => {
+      const e = Math.exp(-2 * rate * t);
+      return [
+        [0.5 + 0.5 * e, 0.5 - 0.5 * e],
+        [0.5 - 0.5 * e, 0.5 + 0.5 * e],
+      ];
+    };
+    const bit = (id: string) => (res.joint!.get(id) === 'a' ? 0 : 1);
+    const tips: [string, string, number][] = [
+      [n1, A, 0],
+      [n1, B, 0],
+      [n2, C, 1],
+      [n2, D, 1],
+    ];
+    let best = -Infinity;
+    let bestAssign: Record<string, number> = {};
+    for (let r = 0; r < 2; r += 1) {
+      for (let a = 0; a < 2; a += 1) {
+        for (let b = 0; b < 2; b += 1) {
+          const st: Record<string, number> = { [p.rootId]: r, [n1]: a, [n2]: b };
+          let logp = Math.log(0.5);
+          const edge = (from: number, to: number) => Math.log(P(0.2)[from][to]);
+          logp += edge(r, a) + edge(r, b);
+          logp += edge(a, 0) + edge(a, 0) + edge(b, 1) + edge(b, 1);
+          if (logp > best) {
+            best = logp;
+            bestAssign = st;
+          }
+        }
+      }
+    }
+    // The observed data are symmetric, so a tie is possible; accept any
+    // assignment that attains the same maximum likelihood.
+    const jointLogp = (() => {
+      const st: Record<string, number> = {
+        [p.rootId]: bit(p.rootId),
+        [n1]: bit(n1),
+        [n2]: bit(n2),
+      };
+      const edge = (from: number, to: number) => Math.log(P(0.2)[from][to]);
+      return (
+        Math.log(0.5) +
+        edge(st[p.rootId], st[n1]) +
+        edge(st[p.rootId], st[n2]) +
+        edge(st[n1], 0) +
+        edge(st[n1], 0) +
+        edge(st[n2], 1) +
+        edge(st[n2], 1)
+      );
+    })();
+    expect(jointLogp).toBeCloseTo(best, 10);
+    void bestAssign;
+    void tips;
+  });
 });

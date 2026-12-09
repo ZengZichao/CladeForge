@@ -14,7 +14,7 @@ import {
   MAX_TESTED_PAIRS,
 } from './consistency';
 import { holmAdjustFamily, holmBonferroni } from './stats';
-import { parsimony } from './parsimony';
+import { parsimony, presetCostMatrix } from './parsimony';
 import type { Character, NodeId, Project } from './types';
 
 describe('consistency', () => {
@@ -565,6 +565,19 @@ describe('consistency categories — all five exist and can fire', () => {
     // irreversible-model message) and no irreversibility caveat is raised.
     expect(hom[0].message).toMatch(/独立出现 2 次/);
     expect(hom[0].severity).toBe('info'); // a homoplasy hint, not an error
+  });
+
+  it('C3 names the ordered Wagner model as ordered, never as irreversible', () => {
+    const { p, ids } = eightTipTree();
+    const X = scoredCharacter(p, ids, 'W', { a: 0, b: 0, c: 1, d: 1, e: 0, f: 0, g: 1, h: 1 });
+    X.model = 'wagner';
+    X.costMatrix = presetCostMatrix('wagner', 2);
+    const hom = checkConsistency(p, X).filter((i) => i.kind === 'homoplasy');
+    expect(hom.length).toBeGreaterThan(0);
+    // Wagner is an ORDERED model: reversals are priced, not forbidden. Calling
+    // it irreversible told the user to doubt an assumption the model does not make.
+    expect(hom[0].message).toMatch(/有序|ordered/);
+    expect(hom[0].message).not.toMatch(/采用不可逆|uses the irreversible/);
   });
 
   it('C4 ambiguous fires on an equally parsimonious alternative', () => {

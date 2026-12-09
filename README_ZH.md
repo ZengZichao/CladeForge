@@ -56,7 +56,8 @@ Windows 上为 WebView2、Linux 上为 WebKitGTK），因此宿主机必须提�
 某个版本实际附带了哪些产物，逐个版本说明，不做笼统承诺。请查看
 [Releases 页面](https://github.com/ZengZichao/CladeForge/releases)确认某个标签实际带有什么。
 
-- **v0.3.1** —— 当前补丁版本，修复 A/B/C 三组实测确认缺陷，并强化保存/标签状态、定根科学不变量、
+- **v0.4.0** —— 当前修订版本：把 DTL 求解器接入协调工作区；使 R 导出与应用端语义一致（禁止转变、多态末端、平局规则、Dollo、保留的速率）；以树上 Brownian 模拟替换 Fritz–Purvis D 的零模型；修复 ASR 联合 MAP 与 Dollo 增益约束；补充 Mk 速率剖面诊断。
+- **v0.3.1** —— 上一补丁版本，修复 A/B/C 三组实测确认缺陷，并强化保存/标签状态、定根科学不变量、
   NeXML 命名空间、响应式/触控布局与 Markdown 渲染。预构建产物由 `.github/workflows/release.yml`
   构建（见 [Releases 页面](https://github.com/ZengZichao/CladeForge/releases/tag/v0.3.1)）。
 - **v0.3.0** —— 已打标签的发布版本；预构建产物由 `.github/workflows/release.yml` 构建（见 [Releases 页面](https://github.com/ZengZichao/CladeForge/releases/tag/v0.3.0)）。

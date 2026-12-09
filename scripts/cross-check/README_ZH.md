@@ -1,12 +1,12 @@
 <!-- AI-PROVENANCE: AI-assisted changes to this file are itemised in docs/AI_PROVENANCE.md -->
 
-# CladeForge 与 ape / phangorn 的交叉验证
+# CladeForge 与 ape / phangorn / caper 的交叉验证
 
 > English version: [README.md](./README.md)
 
 三种重建算法的正确性由两类互相独立的证据支撑：
 
-1. **自足式真值检验** — TypeScript 实现算出的是不是*正确答案*：以每个算法的定义写出的穷举枚举作为参照来核对，外加 Mk 边际后验对固定速率 `r = 1/mean(branch length)` 的敏感性；
+1. **自足式真值检验** — TypeScript 实现算出的是不是*正确答案*：以每个算法的定义写出的穷举枚举作为参照来核对，外加 Mk 边际后验对拟合速率（0.5× 与 2×）与矩估计约定 `r = 1/mean(branch length)` 的敏感性；
 2. **第三方对照** — 一个成熟实现在同样数据上是否给出同样的数值。
 
 ## 两半分别在哪里
@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | 代码 | `src/model/independentReference.test.ts` | `dump-fixtures.ts` + `dump-fixtures.mjs` + `ape_agreement.R` + `run-cross-check.mjs` |
 | 命令 | `npx vitest run src/model/independentReference.test.ts` | `node scripts/cross-check/run-cross-check.mjs` |
-| 依赖要求 | Node 加上仓库自带的开发依赖 | 装有 `ape` 与 `phangorn` 包的 R；下文各支线数字是以 R 4.5.3、ape 5.8.1、phangorn 2.12.1 核对的（R 4.4.1 只是早先用过的历史验证环境，并不代表受支持的版本；CI 跑的是 R 的 `release` 版） |
+| 依赖要求 | Node 加上仓库自带的开发依赖 | 装有 `ape`、`phangorn` 与 `caper` 包的 R；下文各支线数字是以 R 4.5.3、ape 5.8.1、phangorn 2.12.1、caper 1.0.1 核对的，CI 从带日期的 CRAN 快照安装同一组版本 |
 
 ## 1. 导出算例数据（仅需 Node，不引入新依赖）
 
@@ -44,7 +44,7 @@ node scripts/cross-check/dump-fixtures.mjs /tmp/cf-fixtures # 也可以显式指
 
 结果的连接依据是拓扑键，而不是标签：末端用 `T:<tip label>`，内部节点用 `N:<sorted tip set>|<number of nodes in that sub-tree>`。子树规模这一项不是冗余装饰：两个内部节点有可能覆盖同样的末端（例如一个是单子节点的干枝），只靠末端集合作键会悄无声息地拿错配的一对节点去比较。由于 `nodes.tsv` 已经带上这些键，树是从节点表重建的，而不是解析 Newick 得到的——这也顺带绕开了下文提到的 ape 那两个读取缺陷。
 
-## 2. 运行第三方对照（需要 R + ape + phangorn）
+## 2. 运行第三方对照（需要 R + ape + phangorn + caper）
 
 ```sh
 Rscript scripts/cross-check/ape_agreement.R
@@ -64,9 +64,9 @@ RSCRIPT_BIN=/opt/R/4.4.2/bin/Rscript node scripts/cross-check/run-cross-check.mj
 | `ER-marginals(ape::ace)` | `ape::ace(model = "ER", method = "ML")$lik.anc`，按支系键连接 | `asr_posteriors.tsv` | **仅度量**：`compared` 恒为 0 |
 | `exported-R-script-Sankoff` | 应用自己的 `cladeforge_analysis.R`，在临时目录里用 `Rscript` 重跑 | `manifest.tsv` 的最小代价，逐项目 | **判据**：要求精确相等 |
 
-`ape-agreement.tsv` 的部分 `ape::ace` 边际细节（例如 argmax 并列计数）不在门禁内，且可能随 R/ape 版本变化；因此 CI 的算例数据 diff 排除这一张生成表，而可比/受门禁的行由 manifest↔agreement 一致性步骤检查。其余算例文件均参与 diff 门禁。
+`ape-agreement.tsv` 的部分 `ape::ace` 边际细节（例如 argmax 并列计数）仅作参考，且可能随 R/ape 版本变化；因此 CI 的算例数据 diff 排除这一张生成表，而可比、受检查的行由 manifest↔agreement 一致性步骤检查。其余算例文件均参与 diff 检查。
 
-ER 这条支线做不了一致性判据，原因出在 ape 而不是措辞：`ace(model = "ER")` 只有一个自由速率参数，并且**按最大似然拟合它**（文档里的返回值含 `rates` 与 `se`），而 CladeForge 把速率固定为 `1/mean(branch length)`。后验依赖速率，所以这里的差值把“实现差异”和“模型选择差异”混在一起，无论打分都是打错了对象。因此该行只报告 ape 拟合出的速率、最差与平均后验偏差、最大似然状态重合的次数——并把 `compared` 记为 0，使其不进入任何一致率。真正不依赖速率、因而可判据化的第三方对照*是* phangorn 的 Fitch 简约法，即支线 1。
+ER 这条支线目前还不是一致性判据，原因有历史成分：`ace(model = "ER")` 按最大似然拟合一个自由速率（文档里的返回值含 `rates` 与 `se`），而随附算例是在 CladeForge 仍把速率固定为 `1/mean(branch length)` 时生成的。当前实现同样按最大似然拟合，因此把 CladeForge 的拟合速率传给 `ace(rate = ...)` 后可以同速率比较；在算例按该默认重新生成之前，这一行只报告 ape 的拟合速率、最差与平均后验偏差、最大似然状态重合的次数，并把 `compared` 记为 0，使其不进入任何一致率。真正不依赖速率、因而可判据化的第三方对照*是* phangorn 的 Fitch 简约法，即支线 1。
 
 ER 支线按支系键连接，而不是按行位置，并且宁可不给数字也不猜：`ape::ace` 可能在树的重排副本上运算，所以它的每一行都要用“该节点之下的末端集合 + 该子树的节点数”重新认定一次。只要出现键无法一一对应、矩阵的行和不等于 1、或某个状态在末端上从未出现（ape 因此少一列）这些情况，比较就带着原因终止，而不是给出一个数值。`lik.anc` 是 ape 文档里对离散型最大似然（ML）祖先似然的称呼；`states` 与 `probs` 作为其他 ape 构建版本的备选被接受，实际用的是哪个分量会写进输出，覆盖的是仅内部节点还是全部节点同样会写明。
 
@@ -74,14 +74,11 @@ ER 支线按支系键连接，而不是按行位置，并且宁可不给数字�
 
 ## 关于速率
 
-CladeForge 把 ER 速率固定在 `r = 1/mean(branch length)`，这让它的后验对树的绝对尺度不变。`ape::ace(model = "ER")` 做的是另一件事：它有一个自由速率参数，并且**按最大似然拟合**（`fit$rates`、`fit$se`）。由此得出两点：
+CladeForge 当前与 `ape::ace(model = "ER")` 一样按最大似然拟合一个 ER 速率（一维 log r 剖面加黄金分割细化，并给出 95% 剖面区间）；`r = 1/mean(branch length)` 仍作为显式选项保留。随附算例记录的是旧约定，因此 ER 行目前只度量、不作判据。要让两者成为同速率比较，需要把 CladeForge 的拟合速率传给 `ace(type = "discrete", model = "ER", rate = ...)`，再比较后验；重新生成算例后即可这样做。
 
-* 把所有枝长乘同一个常数不会改变 ape 的答案——拟合出的速率会把这个常数吸收掉——所以把按均值重缩放过的树喂给它没有任何好处。支线 2 因此直接在原始树上跑。
-* 两侧**因此不是同一个模型**，任何重缩放都不能让它们成为同一个。这正是 ER 那行只度量、不作判据的原因（见上文的支线表）。
+无论采用哪种约定，把所有枝长乘同一个常数都不会改变拟合速率的解——速率会吸收这个常数——所以把按均值重缩放过的树喂给 ape 没有额外好处，支线 2 直接在原始树上跑。`tree_rescaled.nwk` 与 `rescaled_length` 列仍然导出，供读者复核 CladeForge 的尺度不变性。
 
-`tree_rescaled.nwk` 与 `rescaled_length` 列仍然导出：它们是读者复核 CladeForge 尺度不变性主张时要用的东西。
-
-至于边际后验在 `r = 1/mean` 与按最大似然拟合的 `r` 之间会移动多少，是另一个不需要 ape 参与的问题，由 `src/model/independentReference.test.ts` 中那条关于速率敏感性的支线在内置项目上度量。
+至于边际后验在矩估计与最大似然速率之间会移动多少，是另一个不需要 ape 参与的问题，由 `src/model/independentReference.test.ts` 中那条关于速率敏感性的支线在内置项目上度量。
 
 ## 每条支线证明了什么，又没证明什么
 
@@ -113,8 +110,8 @@ ER-marginals(ape::ace)            compared 0   agreed 0   (3 measurement rows)
 退出码 **0**：工具链尝试过的每一项比较都一致。
 
 * **简约步数 — 与 `phangorn::parsimony()` 1/1 精确一致**，范围为那些完全已赋值、且以均匀代价计价的性状。共有三个均匀代价性状，其中一个符合条件（`er-control`）：`large-tree` 的两个性状含 `?` 编码，而 phangorn 的 `phyDat` 会丢弃这类位点并返回 0，所以它们被记为 `EXCLUDED`，而不是被报成不一致；`feature-tour` 的两个性状声明了显式的 Sankoff 步矩阵，本就不属于均匀代价这一类。工具链会核对这种排除是真的：状态标签查表未能命中的末端数多于算例自身声明的缺失数时，那是一次 `join` 故障，不是缺失数据。
-* **边际状态 — 度量了 3 行，有意不计入任何一致率。** `ape::ace()` 拒绝任何不是**既**有根**又**完全二叉的树，并跳过含缺失编码的性状。`large-tree` 的两个性状含 `?` 编码，这两行因此记为 `NOT-COMPARABLE`；插补或收缩会改变被比较的*是哪一个*节点，所以工具链不这样做。`feature-tour`（两个性状）与 `er-control` 完全二叉且全部赋值，于是拿到三行度量：CladeForge 固定的速率在 feature-tour 上是 `1/mean = 0.0566`、在 er-control 上是 `2.642`，而 ape 拟合出的速率在 feature-tour 的两个性状上都是 `1.1000`、在 er-control 上是 `15.1913`（饱和）。随后最大似然状态只在 2/3、2/3、4/7 个内部节点上重合。这个差距正是重点：它是模型之差，不是实现之差，拿它作判据就是在给错误的对象打分。
-* **应用自己导出的脚本 — 5/5。** 在 `Rscript` 下重跑 `cladeforge_analysis.R`，打印出的 Sankoff 最小代价与 `manifest.tsv` 为三个含性状算例目录记录的逐个相同，包括 `feature-tour` 那两个矩阵（一个有序可加、一个方向不对称）——那里导出脚本付的是 Sankoff 最小代价 3，而单位代价 Fitch 付 2，说明步矩阵确实被使用。也就是说，这项导出所承诺的可复现性是被执行过的，而不是推断出来的。
+* **边际状态 — 度量了 3 行，有意不计入任何一致率。** `ape::ace()` 拒绝任何不是**既**有根**又**完全二叉的树，并跳过含缺失编码的性状。`large-tree` 的两个性状含 `?` 编码，这两行因此记为 `NOT-COMPARABLE`；插补或收缩会改变被比较的*是哪一个*节点，所以工具链不这样做。`feature-tour`（两个性状）与 `er-control` 完全二叉且全部赋值，于是拿到三行度量：该算例记录的是旧约定（CladeForge 当时固定 r = 1/mean），而当前默认也按最大似然拟合速率，因此同速率比较需要重新生成算例。随后最大似然状态只在 2/3、2/3、4/7 个内部节点上重合。这个差距是模型/约定之差，不是实现之差，拿它作判据就是在给错误的对象打分。
+* **应用自己导出的脚本 — 5/5。** 在 `Rscript` 下重跑 `cladeforge_analysis.R`，打印出的 Sankoff 最小代价与 `manifest.tsv` 为三个含性状算例目录记录的逐个相同，包括 `feature-tour` 那两个矩阵（一个有序可加、一个方向不对称）——那里导出脚本付的是 Sankoff 最小代价 3，而单位代价 Fitch 付 2，说明步矩阵确实被使用。端到端测试进一步比较全部节点状态，并覆盖禁止转变（Inf）、多态末端、Dollo 字符与全零枝长；也就是说，这项导出所承诺的可复现性是被执行过的，而不是推断出来的。
 
 ## `er-control` 对照文档
 
@@ -131,3 +128,7 @@ ER-marginals(ape::ace)            compared 0   agreed 0   (3 measurement rows)
 * **`system2()` 无法构造含“当前原生编码无法表示的路径”的命令行**，所以仓库放在非 ASCII 目录下时，导出脚本支线会报“0 cost line(s)”。这条支线现在从会话临时目录里的副本运行，且计数不符时把子进程的输出一并写进报告。
 * **两个读取缺陷**（在 ape 一侧，不在导出文件一侧）：带空格的引号标签会被读得面目全非，`"Sample taxon (GN)"` 会被读成 `GN`，也就是说 ape 无法往返自己写出器的这类名字。因此本对照的每一条支线都从 `nodes.tsv` 构树。应用自己导出的脚本同样不走 `read.tree()`，理由一致：它是用标签向量重建树的——因为被读坏的末端标签会在那段脚本自己的分析里悄悄变成缺失数据。
 * **被截断的管道不等于图画坏了。** 把 `cladeforge_analysis.R` 的运行输出接进 `head` 这类管道会让 R 收到 `SIGPIPE` 而死，写了一半的 `cairo_pdf` 看上去就是一片空白（约 1 kB、不含字体资源）；同样的命令不加管道会写出约 42 kB。把空白图当成缺陷之前，先确认是不是管道截断。
+
+## Fritz–Purvis D 与 caper 的对照
+
+`fritz_purvis.R` 用 `caper::phylo.d`（5,000 次置换，seed 42）在五棵树上生成 `fixtures/fritz-purvis.tsv`，记录观测变化总量、Brownian 阈值零模型均值与随机置换均值。`src/model/statsFritz.test.ts` 重放同样的树与性状并逐项比较；D 只在分母不退化的算例上比较。旧实现按末端独立抽样（阈值化后深度不影响结果），这份对照正是为了固定“零模型必须在树上共享祖先”这一要求。

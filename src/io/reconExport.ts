@@ -7,7 +7,7 @@
 // itself annotated with `[&&NHX:...]` tags so external tools can consume it.
 
 import { tr } from '../ui/strings';
-import type { GeneNodeAssumption, NodeId, Project } from '../model/types';
+import { DEFAULT_RECON_COSTS, type GeneNodeAssumption, type NodeId, type Project } from '../model/types';
 import { mapTipsByLabel, validateScenario } from '../model/reconciliation';
 import { escapeName } from './newick';
 
@@ -152,7 +152,9 @@ export function geneTreeNhk(project: Project, gene: Project, assumptions: Record
 
 /** Full Markdown reconciliation report for every gene tree in the project. */
 export function buildReconciliationReport(project: Project): string {
-  const c = project.reconCosts ?? { dup: 1, transfer: 2, loss: 1 };
+  const c = project.reconCosts ?? DEFAULT_RECON_COSTS;
+  const o = project.reconOptions ?? {};
+  const tie = (o.tiePriority?.length ? o.tiePriority : ['duplication', 'speciation', 'transfer']).join(' > ');
   const L: string[] = [];
   L.push(`# ${tr('协调报告', 'Reconciliation report')} — ${esc(project.name || 'CladeForge')}`);
   L.push('');
@@ -160,6 +162,15 @@ export function buildReconciliationReport(project: Project): string {
     tr(
       `代价向量：基因重复 δ=${c.dup}，水平转移 τ=${c.transfer}，基因丢失 λ=${c.loss}（物种形成 σ 计为 0）`,
       `Costs: duplication δ=${c.dup}, transfer τ=${c.transfer}, loss λ=${c.loss} (speciation σ = 0).`,
+    ),
+  );
+  // Every option that changes what the solver is allowed to do, not just the
+  // three prices: a report that omits the root convention or the tie order
+  // cannot be used to reproduce the scenario it prints.
+  L.push(
+    tr(
+      `模型选项：基因根 ${o.freeRoot ? '自由放置（opt-in，按根转移费计价）' : '固定于物种树根（默认；自由根需显式开启）'}；根转移费 ${o.rootTransferCost ?? 0}；起源费 ${o.originCost ?? 0}；时间可行性 ${o.timeAware === false ? '关闭（纯拓扑）' : '开启（两端均有年龄时检查区间重叠，缺失年龄退回拓扑规则）'}；事件平局优先级 ${tie}；未列出的费用按 0 计，冻结的根不从根下界取解。`,
+      `Model options: gene root ${o.freeRoot ? 'free (opt-in, priced with the root-transfer fee)' : 'fixed at the species root (default; a free root must be enabled explicitly)'}; root-transfer fee ${o.rootTransferCost ?? 0}; origin fee ${o.originCost ?? 0}; time feasibility ${o.timeAware === false ? 'off (topology only)' : 'on (interval overlap when both sides carry an age, topological rule otherwise)'}; event tie priority ${tie}; unlisted fees are 0 and the anchored root is not solved below the species root.`,
     ),
   );
   L.push('');

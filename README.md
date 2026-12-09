@@ -60,10 +60,14 @@ What is actually attached to a release varies by version, so this is stated per 
 than promised for all of them. Check the [Releases page](https://github.com/ZengZichao/CladeForge/releases)
 for what a given tag carries.
 
-- **v0.3.1** — current patch release. It repairs the confirmed A/B/C actual-test defects and
-  hardens save/tab state, rerooting invariants, NeXML namespace handling, responsive/touch layout,
-  and Markdown rendering. Artifacts are produced by `.github/workflows/release.yml`; see the
-  [Releases page](https://github.com/ZengZichao/CladeForge/releases/tag/v0.3.1).
+- **v0.4.0** — current revision. It connects the DTL solver to the reconciliation workspace,
+  brings the R export onto the application's own semantics (forbidden transitions, polymorphic
+  tips, tie-breaking, Dollo, retained rates), replaces the Fritz–Purvis D Brownian null with a
+  simulation on the tree, fixes the joint ASR max-product pass and the Dollo gain constraint, and
+  adds Mk rate-profile diagnostics. Artifacts are produced by `.github/workflows/release.yml`.
+- **v0.3.1** — previous patch release: repairs confirmed interaction defects and hardens save/tab
+  state, rerooting invariants, NeXML namespace handling and responsive layout. Archived at
+  [10.5281/zenodo.24509529](https://doi.org/10.5281/zenodo.24509529).
 - **v0.3.0** — tagged release line, published with artifacts from
   `.github/workflows/release.yml` (see the [Releases page](https://github.com/ZengZichao/CladeForge/releases/tag/v0.3.0)).
 - **v0.2.0** — release page assets: `.dmg` for macOS on both Apple Silicon and Intel, `.msi`
@@ -142,9 +146,10 @@ concept DOI always resolves to the newest archived version.
 - **v0.1.0:** [10.5281/zenodo.23053394](https://doi.org/10.5281/zenodo.23053394)
 - **v0.2.0:** the version DOI is assigned by Zenodo when the release is archived.
 - **v0.3.0:** [10.5281/zenodo.24108672](https://doi.org/10.5281/zenodo.24108672) (archived 2026-11-10).
-- **v0.3.1:** the version DOI is assigned by Zenodo when this release is archived; until then, cite the concept DOI above.
+- **v0.3.1:** [10.5281/zenodo.24509529](https://doi.org/10.5281/zenodo.24509529) (archived 2026-11-24).
+- **v0.4.0 (this revision):** the version DOI is assigned by Zenodo when this release is archived; until then, cite the concept DOI above and name the version in the reference.
 
-> Zeng, Z. (2026). *CladeForge* (Version v0.3.1) [Computer software]. Zenodo.
+> Zeng, Z. (2026). *CladeForge* (Version v0.4.0) [Computer software]. Zenodo.
 > https://doi.org/10.5281/zenodo.23053393
 
 No journal citation is available yet. The machine-readable form is in [`CITATION.cff`](./CITATION.cff).

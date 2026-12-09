@@ -109,6 +109,10 @@ function attachCharacter(project, rnd) {
   return { character, tips, assigned };
 }
 
+// Reproduction of the manuscript table (five sizes, four rounds, five realisations):
+//   BENCH_SIZES=500,1000,2000,5000,10000 BENCH_RUNS=4 BENCH_REALIZATIONS=5 npm run bench
+// The default SIZES below are for quick local runs and are NOT the manuscript set.
+
 // ───────────────────────────── timing harness ───────────────────────────────
 
 function timeReps(fn, reps) {
@@ -361,7 +365,7 @@ const CASES = [];
 }
 
 process.stdout.write('\n## Median wall-clock milliseconds per operation\n\n');
-process.stdout.write('| Tree shape | Tips | ' + OP_KEYS.map((k) => OP_LABELS[k]).join(' | ') + ' | summed path (Σ stage medians) | per-sweep range (min–max) | samples |\n');
+process.stdout.write('| Tree shape | Tips | ' + OP_KEYS.map((k) => OP_LABELS[k]).join(' | ') + ' | sum of stage medians (contains layout twice) | per-sweep range (min–max) | samples |\n');
 process.stdout.write(
   '|---|---|' + OP_KEYS.map(() => '--:|').join('') + '--:|--:|--:|\n'
 );
@@ -401,8 +405,13 @@ for (const row of CASES) {
   );
 }
 
-process.stdout.write('\n## Full recompute path (parse + layout + Sankoff + Mk + consistency + buildSVG)\n\n');
-process.stdout.write('| Tree shape | Tips | Sum of medians (ms) | Dominant op |\n|---|---|---:|---|\n');
+// NOT an end-to-end path. The SVG stage calls the layout routine internally, so
+// summing the stage medians counts one layout pass twice; and the harness does
+// not touch React, the web view, painting, rasterisation or input latency. The
+// column is named for what it is so a manuscript cannot quote it as user-visible
+// latency.
+process.stdout.write('\n## Sum of stage medians (NOT an end-to-end path; the SVG stage contains layout again)\n\n');
+process.stdout.write('| Tree shape | Tips | Sum of stage medians (ms) | Dominant op |\n|---|---|---:|---|\n');
 for (const row of CASES) {
   let sum = 0;
   let bestKey = '—';

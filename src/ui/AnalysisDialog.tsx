@@ -220,7 +220,7 @@ export function AnalysisDialog({ open, onClose }: { open: boolean; onClose: () =
   type ExtraResults = {
     rtt?: RootToTipRegression | { blocked: string };
     yule?: BalanceZScores | { blocked: string };
-    fritz?: { d: number; pValue: number; tips: number; replicates: number } | { blocked: string };
+    fritz?: { d: number; pValue: number; pBrownian: number; tips: number; replicates: number } | { blocked: string };
     faith?: { state: string; pd: number | null }[];
     community?: { state: string; stats: CommunityPhyloStats | { blocked: string } }[];
     mpr?: { changedBranches: number; samples: number; cost: number } | { blocked: string };
@@ -943,8 +943,8 @@ export function AnalysisDialog({ open, onClose }: { open: boolean; onClose: () =
                   <span>
                     {b ?? (
                       <>
-                        D = {(fritz as { d: number }).d.toFixed(3)}; p ≈ {(fritz as { pValue: number }).pValue.toFixed(4)}; n = {(fritz as { tips: number }).tips}
-                        <span className="hint">{tr(`对 ${(fritz as { replicates: number }).replicates} 次 BM 零模拟；D≈1 = 随机，D≈0 = 系统发育聚集。`, `against ${(fritz as { replicates: number }).replicates} BM null simulations; D ≈ 1 = random, D ≈ 0 = phylogenetically clustered.`)}</span>
+                        D = {(fritz as { d: number }).d.toFixed(3)}; P(random) = {(fritz as { pValue: number }).pValue.toFixed(4)}; P(BM) = {(fritz as { pBrownian: number }).pBrownian.toFixed(4)}; n = {(fritz as { tips: number }).tips}
+                        <span className="hint">{tr(`对上树的 Brownian 运动零模型（阈值化保持观测状态比例）与末端值随机置换，各 ${(fritz as { replicates: number }).replicates} 次；D≈0 = 与 BM 一致，D≈1 = 与树无关（随机）。统计量为全树变化总量。`, `against a Brownian-motion null simulated ON the tree (thresholded to the observed state frequency) and a tip-value permutation, ${(fritz as { replicates: number }).replicates} draws each; D ≈ 0 = BM-like, D ≈ 1 = phylogeny-independent (random). The statistic is total change along the tree.`)}</span>
                       </>
                     )}
                   </span>
@@ -1079,6 +1079,30 @@ export function AnalysisDialog({ open, onClose }: { open: boolean; onClose: () =
                           {' '}
                          ; 95% CI [{asrCiBound(asr.rate.logLikelihoodCi[0])}, {asrCiBound(asr.rate.logLikelihoodCi[1])}]
                         </>
+                      )}
+                      {asr.rate.profile && (
+                        <div className="hint">
+                          {tr(
+                            `速率剖面：log10 r 网格 [-12, 2]，n = ${asr.rate.profile.grid.length}；${
+                              asr.rate.profile.upperPlateau
+                                ? '高率一侧为饱和平台，上界未定'
+                                : asr.rate.profile.atLowerBound
+                                  ? '极大在 r → 0 边界'
+                                  : asr.rate.profile.atUpperBound
+                                    ? '极大在网格上边界'
+                                    : '存在内部极大'
+                            }；可识别性：${asr.rate.identifiable ? '数据可识别' : '不可识别（点估计仅表示平台落点）'}。`,
+                            `Rate profile: log10 r grid [-12, 2], n = ${asr.rate.profile.grid.length}; ${
+                              asr.rate.profile.upperPlateau
+                                ? 'saturation plateau on the high-rate side, upper bound undetermined'
+                                : asr.rate.profile.atLowerBound
+                                  ? 'maximum at the r → 0 boundary'
+                                  : asr.rate.profile.atUpperBound
+                                    ? 'maximum at the top of the grid'
+                                    : 'interior maximum'
+                            }; identifiability: ${asr.rate.identifiable ? 'identified by the data' : 'not identified (the point estimate is where the plateau search stopped)'}.`,
+                          )}
+                        </div>
                       )}
                     </>
                   )}

@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 type: software
-message: "If you use CladeForge, please cite it as below. The DOI below is the concept DOI, which always resolves to the latest release; the version DOI for v0.3.1 is assigned by Zenodo when this release is archived."
+message: "If you use CladeForge, please cite it as below. The DOI below is the concept DOI, which always resolves to the latest release; the version DOI for v0.4.0 is assigned by Zenodo when this release is archived; the archived v0.3.1 deposit is 10.5281/zenodo.24509529."
 title: "CladeForge"
 authors:
   - given-names: Zichao
@@ -8,8 +8,8 @@ authors:
     email: "zengzichao@sjtu.edu.cn"
     orcid: "https://orcid.org/0000-0001-6553-970X"
     affiliation: "Shanghai Jiao Tong University"
-version: "0.3.1"
-date-released: "2026-11-25"
+version: "0.4.0"
+date-released: "2026-12-09"
 doi: "10.5281/zenodo.23053393"
 license: MIT
 repository-code: "https://github.com/ZengZichao/CladeForge"
