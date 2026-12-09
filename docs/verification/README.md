@@ -13,8 +13,9 @@ Supplementary §S5.4.
   because Vitest records absolute paths for every test file.
 - Snapshot: v0.4.0 (the commit that contains this report).
 - Runtime: Node.js v20.20.2, macOS (Darwin 27.2.0, arm64), 2026-12-09; R 4.6.2
-  with ape 5.8.1, phangorn 2.12.1 and caper 1.0.1 was on PATH, so the five
-  R-dependent cases in `src/io/scriptExportR.test.ts` ran rather than skipped.
+  with ape 5.8.1 was on PATH, so the five R-dependent cases in
+  `src/io/scriptExportR.test.ts` ran rather than skipped. The separate CI
+  cross-check job pins R 4.5.3 with ape 5.8-1, phangorn 2.12.1 and caper 1.0.1.
 - Result: 1,545 cases in 133 files; 1,539 passed, 0 failed, 6 opt-in wall-clock
   checks skipped (`CLADEFORGE_TIMING_GATE` unset).
 
