@@ -6,7 +6,7 @@
   "runtime": {
     "node": "v20.20.2",
     "platform": "darwin 27.2.0 arm64",
-    "r": "4.6.2 (ape 5.8.1, phangorn 2.12.1, caper 1.0.1)"
+    "r": "4.6.2 (ape 5.8.1; R-dependent export tests ran)"
   },
   "totals": {
     "testFiles": 133,
