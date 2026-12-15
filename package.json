@@ -22,7 +22,7 @@
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage",
+    "test:coverage": "vitest run --coverage --coverage.reportOnFailure",
     "bench": "vite-node scripts/bench_tips.mjs",
     "tauri": "tauri"
   },
