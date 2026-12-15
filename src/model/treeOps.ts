@@ -729,6 +729,10 @@ export function rerootAtNode(project: Project, targetId: NodeId): boolean {
 export function rerootOnBranch(project: Project, targetId: NodeId, fraction = 0.5): boolean {
   const target = project.nodes[targetId];
   if (!target || target.parentId === null) return false;
+  // A two-node tree has only one edge; suppressing the old root would lose the
+  // other half of the split branch and leave a unary new root. `midpointRoot`
+  // refuses this size for the same reason.
+  if (Object.keys(project.nodes).length < 3) return false;
   const oldRootId = project.rootId;
   const oldParentId = target.parentId;
   const f = Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : 0.5;
@@ -903,9 +907,55 @@ function reattachNodeReferences(
     if (edge.sourceId === fromId) edge.sourceId = toId;
     if (edge.targetId === fromId) edge.targetId = toId;
   }
+  // Remapping can collapse an edge onto itself or onto an existing pair. Both
+  // violate `addCustomEdge`'s invariants and later surface as a ~zero-length
+  // self-loop or a duplicate drawn twice; clean them up at the source.
+  {
+    const seenPairs = new Set<string>();
+    project.customEdges = project.customEdges.filter((edge) => {
+      if (edge.sourceId === edge.targetId) return false;
+      const pair = `${edge.sourceId}|${edge.targetId}`;
+      if (seenPairs.has(pair)) return false;
+      seenPairs.add(pair);
+      return true;
+    });
+  }
   for (const e of project.events) if (e.nodeId === fromId) e.nodeId = toId;
+  // The former root's calibration moves to the new root. If that node already
+  // has one, MERGE instead of leaving two points on the same node: the panel
+  // (`getCalibrationForNode` → first) and the age fit (`calibByNode` → last)
+  // would otherwise read different constraints.
+  const targetPointBefore = (project.calibrationPoints ?? []).find(
+    (cp) => cp.nodeId === calibrationTargetId,
+  );
   for (const cp of project.calibrationPoints ?? []) {
     if (cp.nodeId === fromId) cp.nodeId = calibrationTargetId;
+  }
+  if ((project.calibrationPoints ?? []).length > 1) {
+    const byNode = new Map<NodeId, CalibrationPoint>();
+    const kept: CalibrationPoint[] = [];
+    for (const cp of project.calibrationPoints) {
+      const prev = byNode.get(cp.nodeId);
+      if (!prev) {
+        byNode.set(cp.nodeId, cp);
+        kept.push(cp);
+        continue;
+      }
+      const base = prev === targetPointBefore || cp !== targetPointBefore ? prev : cp;
+      const other = base === prev ? cp : prev;
+      const lo = Math.max(base.minAge, other.minAge);
+      const hi = Math.min(base.maxAge, other.maxAge);
+      if (lo <= hi) {
+        base.minAge = lo;
+        base.maxAge = hi;
+      }
+      if (base !== prev) {
+        const idx = kept.indexOf(prev);
+        if (idx >= 0) kept[idx] = base;
+        byNode.set(cp.nodeId, base);
+      }
+    }
+    project.calibrationPoints = kept;
   }
   for (const stored of Object.values(project.layerStore)) {
     mergeNodeRecord(stored.states, fromId, toId);

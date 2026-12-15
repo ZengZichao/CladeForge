@@ -203,20 +203,6 @@ const KIND_EVENT: Record<Cell['kind'], ReconEventType | null> = {
 /** Priority used when several event classes tie (documented, not evidence). */
 const DEFAULT_TIE_PRIORITY: ReconEventType[] = ['duplication', 'speciation', 'transfer'];
 
-/**
- * Union of `alts` and `ev`, kept in `tiePriority` order. The priority travels
- * as a parameter instead of a module-level variable: a shared mutable slot
- * made two solver invocations able to observe each other's option (and a
- * mid-solve throw left the default silently replaced by the caller's choice).
- */
-function withAlt(
-  tiePriority: ReconEventType[],
-  alts: ReconEventType[],
-  ev: ReconEventType,
-): ReconEventType[] {
-  return tiePriority.filter((e) => e === ev || alts.includes(e));
-}
-
 export function solveDtl(
   species: Project,
   gene: Project,
@@ -229,14 +215,35 @@ export function solveDtl(
     : mapTipsByLabel(species, gene);
   const tipMap = auto.mappings;
   const ambiguousLabels = auto.ambiguousLabels;
+  const badCosts = (['dup', 'transfer', 'loss'] as const).filter((k) => {
+    const v = costs?.[k];
+    return typeof v !== 'number' || !Number.isFinite(v) || v < 0;
+  });
+  if (badCosts.length > 0) {
+    const shown = badCosts.map((k) => `${k}=${String(costs?.[k])}`).join(', ');
+    return {
+      error: tr(
+        `协调代价参数无效（${shown}）：dup / transfer / loss 必须是有限非负数。请在协调面板修正代价向量后重试。`,
+        `Invalid reconciliation costs (${shown}): dup / transfer / loss must be finite, non-negative numbers. Fix the cost vector in the reconciliation panel and retry.`,
+      ),
+    };
+  }
   const originCost = Number.isFinite(options.originCost) ? Math.max(0, options.originCost as number) : 0;
   const rootTransferCost = Number.isFinite(options.rootTransferCost)
     ? Math.max(0, options.rootTransferCost as number)
     : 0;
-  const tiePriority: ReconEventType[] =
-    options.tiePriority && options.tiePriority.length === 3
-      ? options.tiePriority
-      : DEFAULT_TIE_PRIORITY;
+  const tiePriority: ReconEventType[] = (() => {
+    const raw = options.tiePriority;
+    if (
+      Array.isArray(raw) &&
+      raw.length === 3 &&
+      new Set(raw).size === 3 &&
+      raw.every((e) => e === 'duplication' || e === 'speciation' || e === 'transfer')
+    ) {
+      return [...raw];
+    }
+    return DEFAULT_TIE_PRIORITY;
+  })();
 
   // --- structural guards -----------------------------------------------------
   if (!species.nodes[species.rootId]) {
@@ -244,6 +251,37 @@ export function solveDtl(
   }
   if (!gene.nodes[gene.rootId]) {
     return { error: tr('基因树缺少有效根节点', 'The gene tree has no valid root node') };
+  }
+  // Mirror the species-tree reachability guard: a gene document with a
+  // detached fragment used to solve "successfully" while silently dropping the
+  // whole fragment from the assumption rows (9 nodes in, 7 rows out, cost 0).
+  {
+    const reachable = new Set<NodeId>([gene.rootId]);
+    const stack: NodeId[] = [gene.rootId];
+    while (stack.length) {
+      const id = stack.pop() as NodeId;
+      for (const c of gene.nodes[id]?.childrenIds ?? []) {
+        if (!gene.nodes[c] || reachable.has(c)) continue;
+        reachable.add(c);
+        stack.push(c);
+      }
+    }
+    const total = Object.keys(gene.nodes).length;
+    if (reachable.size < total) {
+      const stranded = Object.keys(gene.nodes).filter((id) => !reachable.has(id));
+      return {
+        error: tr(
+          `基因树有 ${total - reachable.size} 个无法从根到达的节点（如 ${stranded
+            .slice(0, 3)
+            .map((id) => gene.nodes[id]?.label || id.slice(0, 5))
+            .join(', ')}），请先修复树结构`,
+          `The gene tree has ${total - reachable.size} node${total - reachable.size === 1 ? '' : 's'} unreachable from the root (e.g. ${stranded
+            .slice(0, 3)
+            .map((id) => gene.nodes[id]?.label || id.slice(0, 5))
+            .join(', ')}); fix the tree structure first`,
+        ),
+      };
+    }
   }
   const polytomies = Object.values(gene.nodes).filter((n) => n.childrenIds.length > 2);
   if (polytomies.length > 0) {
@@ -377,30 +415,39 @@ export function solveDtl(
   };
   const forbiddenFor = (s: NodeId, z: NodeId): boolean =>
     forbiddenTopological(s, z) || !timeFeasible(s, z);
+  /** How many reachable species nodes carry a usable age. */
+  const agedSpeciesNodes = spIds.filter((id) => lineageInterval(id) !== null).length;
 
   const kidsOf = new Map<NodeId, NodeId[]>();
   for (const n of Object.values(gene.nodes)) kidsOf.set(n.id, n.childrenIds);
 
   // --- DP tables ----------------------------------------------------------------
   const M = new Map<string, Cell>();
-  const Down = new Map<string, number>(); // min M over nodes inside subtree(s)
-  const Out = new Map<string, number>(); // min M outside subtree(s) ∪ ancestors(s)
+  /** min M over nodes inside subtree(s) — used by free-root placement only. */
+  const MinM = new Map<string, number>();
+  /**
+   * Loss-aware child-linage tables. A loss is an EMPTY species branch: when a
+   * lineage enters a region and descends past a junction it drops the other
+   * branches, and every such drop costs λ. `enter` is the cost of entering a
+   * species child from its parent (charging the child's own dropped branches if
+   * it descends further); `down` is the cost of a lineage already AT the parent
+   * and free to stay or descend (the parent's own siblings are other gene
+   * nodes' business, so staying/descending does not charge them).
+   */
+  const Enter = new Map<string, number>();
+  const EnterChoice = new Map<string, NodeId>();
+  const DownLoss = new Map<string, number>();
+  const DownChoice = new Map<string, NodeId>();
+  const Out = new Map<string, number>();
+  const OutChoice = new Map<string, NodeId>();
   /** Per gene node: species placements ordered by their exact-placement cost. */
   const ranked = new Map<NodeId, { z: NodeId; cost: number }[]>();
 
   const key = (g: NodeId, s: NodeId) => `${g}|${s}`;
-
-  /**
-   * Cheapest fate for a child lineage entering region s: it must PRESENT
-   * itself below s. The earlier `min(downOf(g, region), costs.loss)` let ONE
-   * loss buy off the whole lineage — silently deleting observed gene subtrees
-   * (two scored A tips vanished for a single λ) — which is not how standard
-   * DTL prices losses: a loss is an EMPTY species branch (a lineage that
-   * carries no gene node), never a discard of sampled gene nodes. A lineage
-   * that cannot survive below s makes the candidate event infeasible (INF)
-   * and the DP places the parent elsewhere instead.
-   */
-  const childOpt = (g: NodeId, region: NodeId): number => downOf(g, region);
+  /** Branches dropped when a lineage passes THROUGH a junction. */
+  const lossW = (s: NodeId): number => Math.max(0, (childrenOf.get(s)?.length ?? 0) - 1);
+  /** Branches dropped by a lateral move THROUGH its MRCA (both sides used). */
+  const mrcaExtra = (a: NodeId): number => Math.max(0, (childrenOf.get(a)?.length ?? 0) - 2);
 
   /**
    * Cells of gene node `g` ordered by cost. Scanning this from the front and
@@ -472,10 +519,6 @@ export function solveDtl(
     // A fresh object: `cell` is mutated with its tie set below, so it must never
     // alias a shared constant.
     let cell: Cell = { cost: INF, kind: 'none' };
-    /** Event classes achieving `cell.cost` — kept so ties are visible. */
-    let alts: ReconEventType[] = [];
-    /** Both transfer directions optimal (receiver/donor interchangeable). */
-    let directionTie = false;
     const kids = kidsOf.get(g) ?? [];
 
     if (kids.length === 0) {
@@ -485,11 +528,20 @@ export function solveDtl(
     }
     const unary = kids.length === 1;
 
+    // Evaluate every event class as a candidate, then report the one chosen by
+    // `tiePriority` among the candidates that actually achieve the optimum.
+    // Previously `kind` was decided by evaluation order (dup first, sigma and
+    // transfer only replacing on STRICTLY smaller), so the option could never
+    // change the reported event even when it was documented to.
+    const cands: { cell: Cell; ev: ReconEventType }[] = [];
+    const add = (cost: number, ev: ReconEventType, make: () => Omit<Cell, 'cost'>): void => {
+      if (Number.isFinite(cost)) cands.push({ cell: { cost, ...make() }, ev });
+    };
+
     // 1) Duplication: coexistence at s, each lineage proceeds below-or-lost.
     const dupCost =
-      costs.dup + childOpt(kids[0], s) + (unary ? costs.loss : childOpt(kids[1], s));
-    cell = { cost: dupCost, kind: 'dup' };
-    alts = Number.isFinite(dupCost) ? ['duplication'] : [];
+      costs.dup + downLossOf(kids[0], s) + (unary ? costs.loss : downLossOf(kids[1], s));
+    add(dupCost, 'duplication', () => ({ kind: 'dup' }));
 
     // 2) Speciation: lineages diverge into distinct species-children of s.
     const spKids = childrenOf.get(s) ?? [];
@@ -501,8 +553,8 @@ export function solveDtl(
       for (let i = 0; i < spKids.length; i += 1) {
         for (let j = 0; j < spKids.length; j += 1) {
           if (i === j) continue;
-          const vStraight = childOpt(kids[0], spKids[i]) + childOpt(kids[1], spKids[j]);
-          const vFlipped = childOpt(kids[1], spKids[i]) + childOpt(kids[0], spKids[j]);
+          const vStraight = enterOf(kids[0], spKids[i]) + enterOf(kids[1], spKids[j]);
+          const vFlipped = enterOf(kids[1], spKids[i]) + enterOf(kids[0], spKids[j]);
           if (vStraight < best) {
             best = vStraight;
             bi = i;
@@ -517,15 +569,7 @@ export function solveDtl(
           }
         }
       }
-      if (best < cell.cost) {
-        cell = { cost: best, kind: 'sigma', argI: bi, argJ: bj, flip };
-        alts = ['speciation'];
-      } else if (best === cell.cost) {
-        // Duplication and speciation cost the same — the textbook
-        // non-identifiability. The reported class follows the documented
-        // priority, and the tie is recorded instead of silently resolved.
-        alts = withAlt(tiePriority, alts, 'speciation');
-      }
+      add(best, 'speciation', () => ({ kind: 'sigma', argI: bi, argJ: bj, flip }));
     } else if (spKids.length >= 1 && unary) {
       // Unary pass-through: the lineage continues into exactly one branch.
       // Booked as 'sigma' (→ 'speciation' in the scenario, cost 0) purely for
@@ -533,101 +577,235 @@ export function solveDtl(
       let best = INF;
       let bi = -1;
       for (let i = 0; i < spKids.length; i += 1) {
-        const v = childOpt(kids[0], spKids[i]);
+        const v = enterOf(kids[0], spKids[i]);
         if (v < best) {
           best = v;
           bi = i;
         }
       }
-      if (best < cell.cost) {
-        cell = { cost: best, kind: 'sigma', argI: bi };
-        alts = ['speciation'];
-      } else if (best === cell.cost) {
-        alts = withAlt(tiePriority, alts, 'speciation');
-      }
+      add(best, 'speciation', () => ({ kind: 'sigma', argI: bi }));
     }
 
     // 3) Transfer: one lineage stays with s, the other arrives from beyond
     //    subtree(s)∪ancestors(s). Unary form = plain relocation outward.
     const jumpCost = (leave: NodeId): number => {
-      const outMin = outOf(leave, s);
+      const outMin = outLossOf(leave, s);
       return outMin === INF ? INF : costs.transfer + outMin;
     };
-    const acceptTransfer = (v: number, flip: boolean): void => {
-      if (v < cell.cost) {
-        cell = { cost: v, kind: 'transfer', flip };
-        alts = ['transfer'];
-        return;
-      }
-      if (v === cell.cost && Number.isFinite(v)) alts = withAlt(tiePriority, alts, 'transfer');
-    };
     if (unary) {
-      acceptTransfer(jumpCost(kids[0]), false);
+      add(jumpCost(kids[0]), 'transfer', () => ({ kind: 'transfer', flip: false }));
     } else {
-      const vAB = costs.transfer + childOpt(kids[0], s) + outOf(kids[1], s);
-      const vBA = costs.transfer + childOpt(kids[1], s) + outOf(kids[0], s);
-      acceptTransfer(vAB, false);
-      acceptTransfer(vBA, true);
-      // Receiver/donor exchanged at identical cost: which gene child is the
-      // immigrant cannot be told from the costs alone.
-      directionTie = vAB === vBA && Number.isFinite(vAB) && cell.kind === 'transfer';
+      const vAB = costs.transfer + downLossOf(kids[0], s) + outLossOf(kids[1], s);
+      const vBA = costs.transfer + downLossOf(kids[1], s) + outLossOf(kids[0], s);
+      add(vAB, 'transfer', () => ({ kind: 'transfer', flip: false }));
+      add(vBA, 'transfer', () => ({ kind: 'transfer', flip: true }));
     }
 
+    const bestCost = cands.reduce((m, c) => Math.min(m, c.cell.cost), INF);
+    if (!Number.isFinite(bestCost)) {
+      cell = { cost: INF, kind: 'none', ties: [] };
+      M.set(k, cell);
+      return cell;
+    }
+    const optimal = cands.filter((c) => c.cell.cost === bestCost);
+    const present = new Set(optimal.map((c) => c.ev));
+    const alts = tiePriority.filter((e) => present.has(e));
+    const chosenEv = alts[0] ?? optimal[0].ev;
+    const chosen = optimal.find((c) => c.ev === chosenEv) as { cell: Cell; ev: ReconEventType };
+    cell = chosen.cell;
     cell.ties = alts;
-    cell.directionTie = directionTie;
+    // Receiver/donor exchanged at identical cost: which gene child is the
+    // immigrant cannot be told from the costs alone.
+    cell.directionTie =
+      chosenEv === 'transfer' && optimal.filter((c) => c.ev === 'transfer').length >= 2;
     M.set(k, cell);
     return cell;
   }
 
   /**
-   * min M(g, x) over the subtree of species node `s`. Iterative on purpose: a
-   * recursive form would overflow the stack on deep / pectinate SPECIES trees
-   * — precisely the shape fossil-calibrated trees tend to have.
+   * min M(g, x) over the subtree of species node `s`, WITHOUT loss prices.
+   * Used only by the free-root choice: a family origin is not charged for the
+   * empty branches above where it starts.
    */
-  function downOf(g: NodeId, s: NodeId): number {
+  function minMOf(g: NodeId, s: NodeId): number {
     const k = key(g, s);
-    if (Down.has(k)) return Down.get(k) as number;
-    // Collect the unresolved part of subtree(s) in pre-order. A node that
-    // already has a Down entry carries its whole subtree's answer, so it is
-    // neither expanded nor recomputed.
+    if (MinM.has(k)) return MinM.get(k) as number;
     const fresh: NodeId[] = [];
     const exact = new Map<NodeId, number>();
     const walk: NodeId[] = [s];
     while (walk.length) {
       const x = walk.pop() as NodeId;
-      if (Down.has(key(g, x))) continue;
+      if (MinM.has(key(g, x))) continue;
       exact.set(x, cellFor(g, x).cost);
       fresh.push(x);
       for (const c of childrenOf.get(x) ?? []) walk.push(c);
     }
-    // Pre-order reversed ⇒ children before parents, so the sweep fills in the
-    // same minima a recursive descent would.
     for (let i = fresh.length - 1; i >= 0; i -= 1) {
       const x = fresh[i];
       let best = exact.get(x) as number;
       for (const c of childrenOf.get(x) ?? []) {
-        const v = Down.get(key(g, c));
+        const v = MinM.get(key(g, c));
         if (v !== undefined && v < best) best = v;
       }
-      Down.set(key(g, x), best);
+      MinM.set(key(g, x), best);
     }
-    return Down.get(k) as number;
+    return MinM.get(k) as number;
   }
 
-  function outOf(g: NodeId, s: NodeId): number {
+  /**
+   * Fill `enter`/`down` for every species node in subtree(region) not yet
+   * cached, in post-order (iterative — a pectinate species tree must not
+   * overflow the stack). `cellFor` only descends into gene CHILDREN, so there
+   * is no same-gene cycle here.
+   */
+  function ensureLossTables(g: NodeId, region: NodeId): void {
+    const fresh: NodeId[] = [];
+    const exact = new Map<NodeId, number>();
+    const walk: NodeId[] = [region];
+    while (walk.length) {
+      const x = walk.pop() as NodeId;
+      if (DownLoss.has(key(g, x))) continue;
+      exact.set(x, cellFor(g, x).cost);
+      fresh.push(x);
+      for (const c of childrenOf.get(x) ?? []) walk.push(c);
+    }
+    for (let i = fresh.length - 1; i >= 0; i -= 1) {
+      const x = fresh[i];
+      const kids = childrenOf.get(x) ?? [];
+      let deep = INF;
+      let deepChild: NodeId | null = null;
+      for (const c of kids) {
+        const e = Enter.get(key(g, c));
+        if (e !== undefined && e < deep) {
+          deep = e;
+          deepChild = c;
+        }
+      }
+      const m = exact.get(x) as number;
+      const via = kids.length > 0 ? costs.loss * lossW(x) + deep : INF;
+      let enter = m;
+      let enterZ = x;
+      if (Number.isFinite(via) && via < enter) {
+        enter = via;
+        enterZ = deepChild ? (EnterChoice.get(key(g, deepChild)) ?? deepChild) : x;
+      }
+      Enter.set(key(g, x), enter);
+      EnterChoice.set(key(g, x), enterZ);
+      let down = m;
+      let downZ = x;
+      if (Number.isFinite(deep) && deep < down) {
+        down = deep;
+        downZ = deepChild ? (EnterChoice.get(key(g, deepChild)) ?? deepChild) : x;
+      }
+      DownLoss.set(key(g, x), down);
+      DownChoice.set(key(g, x), downZ);
+    }
+  }
+
+  /** Cost of entering species child `s` from its parent (losses at s included). */
+  function enterOf(g: NodeId, s: NodeId): number {
+    const k = key(g, s);
+    const cached = Enter.get(k);
+    if (cached !== undefined) return cached;
+    ensureLossTables(g, s);
+    return Enter.get(k) as number;
+  }
+
+  /** Cost of a lineage already at `s`, free to stay or descend (no loss at s). */
+  function downLossOf(g: NodeId, s: NodeId): number {
+    const k = key(g, s);
+    const cached = DownLoss.get(k);
+    if (cached !== undefined) return cached;
+    ensureLossTables(g, s);
+    return DownLoss.get(k) as number;
+  }
+
+  /**
+   * Cheapest placement outside subtree(s) ∪ ancestors(s), INCLUDING the loss
+   * price of the lateral move. In topological mode all species nodes are
+   * precomputed in one pre-order sweep:
+   *   out(c) = min( out(parent) + λ·w(parent), λ·extra(parent) + off(parent,c) )
+   * where `off(parent,c)` is the cheapest enter() among the OTHER children of
+   * the parent. That makes the whole table O(|S|·arity) per gene instead of
+   * O(|S|²). When ages exist the feasible set is not a union of whole subtrees,
+   * so it falls back to an exact per-node scan.
+   */
+  function outLossOf(g: NodeId, s: NodeId): number {
+    if (agedSpeciesNodes === 0) {
+      ensureOut(g);
+      return Out.get(key(g, s)) ?? INF;
+    }
     const k = key(g, s);
     const cached = Out.get(k);
     if (cached !== undefined) return cached;
-    // Cheapest placement outside subtree(s) ∪ ancestors(s): scan the cost-sorted
-    // cell list and stop at the first allowed species node.
     let best = INF;
-    for (const { z, cost } of rankedCells(g)) {
+    let bestZ: NodeId | null = null;
+    for (const z of spIds) {
       if (forbiddenFor(s, z)) continue;
-      best = cost;
-      break;
+      const m = cellFor(g, z).cost;
+      if (!Number.isFinite(m)) continue;
+      const lat = minLossesBetween(species, s, z);
+      if (!Number.isFinite(lat)) continue;
+      const v = m + costs.loss * lat;
+      if (v < best) {
+        best = v;
+        bestZ = z;
+      }
     }
     Out.set(k, best);
+    if (bestZ) OutChoice.set(k, bestZ);
     return best;
+  }
+
+  const outReady = new Set<NodeId>();
+  function ensureOut(g: NodeId): void {
+    if (outReady.has(g)) return;
+    outReady.add(g);
+    // Fill enter() for every species node first: the sweep below only reads it.
+    ensureLossTables(g, species.rootId);
+    for (const s of spIds) {
+      const k = key(g, s);
+      if (s === species.rootId) {
+        Out.set(k, INF);
+        continue;
+      }
+      const p = species.nodes[s]?.parentId ?? null;
+      if (!p) {
+        Out.set(k, INF);
+        continue;
+      }
+      // Two cheapest enter() among p's children, so excluding the path child s
+      // is O(1).
+      let b1 = INF;
+      let b2 = INF;
+      let b1Child: NodeId | null = null;
+      let b2Child: NodeId | null = null;
+      for (const d of childrenOf.get(p) ?? []) {
+        const e = Enter.get(key(g, d)) ?? INF;
+        if (e < b1) {
+          b2 = b1;
+          b2Child = b1Child;
+          b1 = e;
+          b1Child = d;
+        } else if (e < b2) {
+          b2 = e;
+          b2Child = d;
+        }
+      }
+      const off = b1Child === s ? b2 : b1;
+      const offChild = b1Child === s ? b2Child : b1Child;
+      const viaAnc = (Out.get(key(g, p)) ?? INF) + costs.loss * lossW(p);
+      const viaP = Number.isFinite(off) ? costs.loss * mrcaExtra(p) + off : INF;
+      if (viaAnc <= viaP) {
+        Out.set(k, viaAnc);
+        const z = OutChoice.get(key(g, p));
+        if (z) OutChoice.set(k, z);
+      } else {
+        Out.set(k, viaP);
+        const z = offChild ? (EnterChoice.get(key(g, offChild)) ?? offChild) : null;
+        if (z) OutChoice.set(k, z);
+      }
+    }
   }
 
   // Reject before spending the DP: a pre-processed gene tree whose nesting is
@@ -642,7 +820,7 @@ export function solveDtl(
   }
 
   const rootCell = cellFor(gene.rootId, species.rootId);
-  const rootDown = downOf(gene.rootId, species.rootId);
+  const rootDown = minMOf(gene.rootId, species.rootId);
   if (depthExceeded) {
     return {
       error: tr(
@@ -670,7 +848,15 @@ export function solveDtl(
   const optimal =
     (freeRoot ? freeRootTotal : rootCell.cost) + originCost;
   if (!Number.isFinite(optimal)) {
-    return { error: tr('无可行协调方案', 'No feasible reconciliation exists') };
+    const singleNode = Object.keys(gene.nodes).length === 1;
+    return {
+      error: singleNode
+        ? tr(
+            '单末端基因树在“锚定根”约定下没有可行解：唯一的基因节点映射到了非根物种节点，而默认要求基因根落在物种根。请启用“自由根（allowFreeRoot）”，或为该基因树增加至少一个额外末端。',
+            'A single-node gene tree has no solution under the anchored-root convention: the only gene node maps to a non-root species node, while the gene root is required to sit at the species root. Enable “free root” (allowFreeRoot), or add at least one more tip to this gene tree.',
+          )
+        : tr('无可行协调方案', 'No feasible reconciliation exists'),
+    };
   }
 
   // Deepest-free starting placement when the root itself need not sit at the
@@ -724,7 +910,7 @@ export function solveDtl(
    */
   type TraceTask =
     | { t: 'place'; g: NodeId; s: NodeId }
-    | { t: 'lineage'; g: NodeId; region: NodeId }
+    | { t: 'lineage'; g: NodeId; region: NodeId; entered?: boolean }
     | { t: 'loss'; g: NodeId; at: NodeId };
 
   const registerLoss = (g: NodeId, at: NodeId): void => {
@@ -742,14 +928,25 @@ export function solveDtl(
       continue;
     }
     if (task.t === 'lineage') {
-      const direct = downOf(task.g, task.region);
+      // `entered` distinguishes "arriving from the parent" (the species-child
+      // junction itself may drop branches) from "already at this region"
+      // (siblings belong to other gene nodes and are not charged here).
+      const direct = task.entered
+        ? enterOf(task.g, task.region)
+        : downLossOf(task.g, task.region);
       // The DP only routes a lineage here when it can actually be placed below
       // the entry point, so a finite cost always places. INF (no placement
       // anywhere below — e.g. a time-infeasible region reached only through a
       // defensive path) is written down as a loss instead of silently dropping
       // the subtree.
-      if (!Number.isFinite(direct)) registerLoss(task.g, task.region);
-      else walk.push({ t: 'place', g: task.g, s: descArgmin(task.g, task.region) });
+      if (!Number.isFinite(direct)) {
+        registerLoss(task.g, task.region);
+      } else {
+        const chosen = task.entered
+          ? EnterChoice.get(key(task.g, task.region))
+          : DownChoice.get(key(task.g, task.region));
+        walk.push({ t: 'place', g: task.g, s: chosen ?? task.region });
+      }
       continue;
     }
 
@@ -800,13 +997,13 @@ export function solveDtl(
         continue;
       }
       if (kids.length === 1) {
-        walk.push({ t: 'lineage', g: first, region: ci });
+        walk.push({ t: 'lineage', g: first, region: ci, entered: true });
         continue;
       }
       // `first` is pushed last so it is popped (and therefore processed) first.
-      if (cj) walk.push({ t: 'lineage', g: second, region: cj });
+      if (cj) walk.push({ t: 'lineage', g: second, region: cj, entered: true });
       else walk.push({ t: 'loss', g: second, at: s });
-      walk.push({ t: 'lineage', g: first, region: ci });
+      walk.push({ t: 'lineage', g: first, region: ci, entered: true });
       continue;
     }
 
@@ -814,14 +1011,10 @@ export function solveDtl(
     scenario.events[g] = 'transfer';
     const stayKid = kids.length === 1 ? null : first;
     const leaveKid = kids.length === 1 ? kids[0] : second;
-    // Cheapest donor placement outside subtree(s) ∪ ancestors(s) — same
-    // cost-ordered lookup as `outOf`, so the two cannot disagree.
-    let donorZ: NodeId | null = null;
-    for (const { z } of rankedCells(leaveKid)) {
-      if (forbiddenFor(s, z)) continue;
-      donorZ = z;
-      break;
-    }
+    // Cheapest donor placement outside subtree(s) ∪ ancestors(s) — the SAME
+    // loss-aware choice the DP priced, so trace and objective cannot disagree.
+    outLossOf(leaveKid, s);
+    const donorZ: NodeId | null = OutChoice.get(key(leaveKid, s)) ?? null;
     if (donorZ) walk.push({ t: 'place', g: leaveKid, s: donorZ });
     // A relocation with nowhere to land must still be written down: one loss at
     // the entry point, naming the lineage that never arrived.
@@ -837,6 +1030,21 @@ export function solveDtl(
       ),
     };
   }
+  // Losses are priced per gene edge (the same convention `scenarioSummary`
+  // uses) plus explicit marks. Recompute from the traced placements so the
+  // reported total is exactly what applying the scenario writes into the
+  // document — the DP objective and the delivered document cannot drift apart.
+  {
+    let total = scenario.lossMarks.length;
+    for (const [gid, place] of Object.entries(scenario.placements)) {
+      const n = gene.nodes[gid];
+      const parent = n?.parentId ? scenario.placements[n.parentId] : undefined;
+      if (!parent) continue;
+      const edge = minLossesBetween(species, parent, place);
+      if (Number.isFinite(edge)) total += edge;
+    }
+    scenario.totalLosses = total;
+  }
   // Placement-cost lists (ΔE pseudo-posteriors): for every internal gene node,
   // the sorted cell costs with the delta to the optimum and exp(−ΔE) — a
   // HEURISTIC weight, not a likelihood, and the UI must label it as one.
@@ -845,11 +1053,12 @@ export function solveDtl(
     cellCosts = {};
     for (const n of Object.values(gene.nodes)) {
       if (n.childrenIds.length === 0) continue;
-      const list = (ranked.get(n.id) ?? [])
+      const ordered = rankedCells(n.id);
+      const list = ordered
         .filter((e) => Number.isFinite(e.cost))
         .slice(0, 24)
         .map((e) => {
-          const best = (ranked.get(n.id) ?? [{ cost: e.cost }])[0].cost;
+          const best = ordered[0]?.cost ?? e.cost;
           const delta = e.cost - best;
           return { speciesNode: e.z, cost: e.cost, delta, pseudoPosterior: Math.exp(-Math.max(0, delta)) };
         });
@@ -857,7 +1066,6 @@ export function solveDtl(
     }
   }
 
-  const agedSpeciesNodes = spIds.filter((id) => lineageInterval(id) !== null).length;
   return {
     scenario,
     ambiguousLabels: ambiguousLabels.length > 0 ? ambiguousLabels : undefined,
@@ -929,9 +1137,16 @@ export function dtlScenarioToAssumptions(
       // target is unchanged: a `branchFraction` measured on the old branch
       // would point into the wrong wood on a new one (plan §4.2).
       const prev = previousAssumptions?.[n.id];
-      if (prev && prev.speciesNode === place) {
-        if (prev.branchFraction !== undefined) a.branchFraction = prev.branchFraction;
-        if (prev.transferDonor !== undefined) a.transferDonor = prev.transferDonor;
+      if (prev) {
+        // Meta (confidence / support / evidence) describes the GENE node, not
+        // the species placement, so it survives even when the solver moves the
+        // node. The visual fields below are placement-specific and only ride
+        // along while the target species node is unchanged.
+        if (prev.meta) a.meta = { ...prev.meta };
+        if (prev.speciesNode === place) {
+          if (prev.branchFraction !== undefined) a.branchFraction = prev.branchFraction;
+          if (prev.transferDonor !== undefined) a.transferDonor = prev.transferDonor;
+        }
       }
       out[n.id] = a;
       continue;
