@@ -5,6 +5,11 @@ description = "CladeForge - local interactive phylogenetic tree editor"
 authors = ["曾子超 <zengzichao@sjtu.edu.cn>"]
 license = "MIT"
 edition = "2021"
+# The declared floor, matching README's "Rust toolchain >= 1.90" and the highest
+# `rust-version` any dependency declares (tauri 2.12.2 and its plugins). Declaring
+# it here is what lets `cargo` refuse an older toolchain with a comprehensible
+# message instead of a parse error deep inside a dependency (review L6).
+rust-version = "1.90"
 
 [lib]
 # The desktop entry point lives in the library so the same code can back a

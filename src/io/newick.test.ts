@@ -314,4 +314,47 @@ describe('newick', () => {
       expect(nex).not.toContain('[&R]');
     });
   });
+
+  describe('round-trip regressions (2026-12-15 review)', () => {
+    const tips = (project: Parameters<typeof serializeNewick>[0]): string[] =>
+      Object.values(project.nodes)
+        .filter((n) => n.childrenIds.length === 0)
+        .map((n) => n.label)
+        .sort();
+
+    it('keeps the unnamed-tip placeholder byte-identical across export and import', () => {
+      const project = parseNewick('(A,B)R;');
+      const b = Object.values(project.nodes).find((n) => n.label === 'B');
+      b!.label = '';
+      const out = serializeNewick(project);
+      expect(out).toContain('"unnamed_1"');
+      expect(tips(parseNewick(out))).toEqual(['A', 'unnamed_1']);
+    });
+
+    it('does not reuse a placeholder that is already a real tip label', () => {
+      const project = parseNewick('(X,B)R;');
+      Object.values(project.nodes).find((n) => n.label === 'X')!.label = 'unnamed_1';
+      Object.values(project.nodes).find((n) => n.label === 'B')!.label = '';
+      const out = serializeNewick(project);
+      expect(out).toContain('"unnamed_2"');
+      expect(tips(parseNewick(out))).toEqual(['unnamed_1', 'unnamed_2']);
+    });
+
+    it('keeps nested brackets inside a comment instead of rewriting the text', () => {
+      const project = parseNewick('(A[a[b]c]:1,B:2);');
+      const out = serializeNewick(project);
+      expect(out).toContain('[a[b]c]');
+      const again = parseNewick(out);
+      const a = Object.values(again.nodes).find((n) => n.label === 'A');
+      expect(firstComment(a)).toBe('a[b]c');
+    });
+
+    it('writes back an explicit [&R] on a bifurcating root when asked to', () => {
+      const project = parseNewick('[&R](A,B);');
+      const out = serializeNewick(project, { rootedMarker: true });
+      expect(out).toBe('(A,B)[&R];');
+      const again = parseNewick(out);
+      expect(again.nodes[again.rootId].meta?.rooted).toBe(true);
+    });
+  });
 });

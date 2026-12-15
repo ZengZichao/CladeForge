@@ -248,10 +248,12 @@ export function importMatrixTable(text: string, _projectName: string): MatrixImp
   const columns: { name: string; values: Map<string, string> }[] = table.header
     .slice(1)
     .map((h) => ({ name: h.trim() || tr('未命名性状', 'Unnamed character'), values: new Map<string, string>() }));
+  const labelCounts = new Map<string, number>();
   for (const row of table.rows) {
     const label = (row[0] ?? '').trim();
     if (!label) continue;
     labels.push(label);
+    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
     for (let c = 1; c <= columns.length; c += 1) {
       const v = (row[c] ?? '').trim();
       if (v) columns[c - 1].values.set(label, v);
@@ -265,11 +267,42 @@ export function importMatrixTable(text: string, _projectName: string): MatrixImp
   // Shape problems of the table itself (ragged rows, skipped key-empty rows)
   // surface alongside the per-column notes below.
   const issues: string[] = [...table.issues];
+  // Repeated row labels silently overwrote each other in every column: the
+  // first observation vanished and a column could even flip from discrete to
+  // continuous because only one value per name survived. Say what happened.
+  const repeated = [...labelCounts.entries()].filter(([, n]) => n > 1);
+  if (repeated.length > 0) {
+    const shown = repeated
+      .slice(0, 3)
+      .map(([l, n]) => `${l}×${n}`)
+      .join('、');
+    issues.push(
+      tr(
+        `表格中有 ${repeated.length} 个名称出现了多次（如 ${shown}）：同名行的值会互相覆盖，每列只保留最后一次出现的非空值。请先让每行名称唯一再导入`,
+        `${repeated.length} name${repeated.length === 1 ? ' appears' : 's appear'} more than once (e.g. ${shown}): rows with the same name overwrite each other and only the last non-empty value per column is kept. Make every row label unique before importing`,
+      ),
+    );
+  }
   for (const col of columns) {
     const values = [...col.values.values()];
-    const toNumber = (v: string): number => Number(v.replace(/,/g, '.'));
+    // `1,234` is a thousands separator in an English-locale sheet and a decimal
+    // comma in a European one. A comma group of exactly three digits is read as
+    // thousands (the only reading that preserves the magnitude), while `2,5`
+    // still reads as 2.5. The choice is reported, so it is never silent.
+    const isThousands = (v: string): boolean => /^-?\d{1,3}(?:,\d{3})+$/.test(v);
+    const toNumber = (v: string): number =>
+      Number(v.replace(/,/g, isThousands(v) ? '' : '.'));
     const allNumeric = values.length > 0 && values.every((v) => Number.isFinite(toNumber(v)));
     if (allNumeric) {
+      const thousands = values.filter(isThousands);
+      if (thousands.length > 0) {
+        issues.push(
+          tr(
+            `列「${col.name}」有 ${thousands.length} 个数值带千分位逗号（如 ${thousands[0]}），已按千分位读取；若逗号本应是小数点，请改写成 1.23 的形式后重新导入`,
+            `Column "${col.name}" has ${thousands.length} value(s) with a thousands comma (e.g. ${thousands[0]}), read as thousands; if the comma was meant as a decimal point, rewrite them as 1.23 and re-import`,
+          ),
+        );
+      }
       characters.push({
         id: newId(),
         name: col.name,
@@ -314,10 +347,15 @@ export function importMatrixTable(text: string, _projectName: string): MatrixImp
     const stateList = [...used].sort();
     if (stateList.length < 2) {
       issues.push(
-        tr(
-          `列「${col.name}」只观测到一个状态，已跳过（单一状态无信息）`,
-          `Column "${col.name}" shows only one state and was skipped (a single state carries no signal)`,
-        ),
+        stateList.length === 0
+          ? tr(
+              `列「${col.name}」没有任何观测值（整列为空），已跳过`,
+              `Column "${col.name}" has no observations at all (the whole column is empty) and was skipped`,
+            )
+          : tr(
+              `列「${col.name}」只观测到一个状态（${stateList[0]}），已跳过（单一状态无信息）`,
+              `Column "${col.name}" shows only one state (${stateList[0]}) and was skipped (a single state carries no signal)`,
+            ),
       );
       continue;
     }

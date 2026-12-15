@@ -271,11 +271,11 @@ describe('asr — branch-length degradation warnings', () => {
     p.nodes[t1].charStates = { c1: 'a' };
     p.nodes[t2].charStates = { c1: 'b' };
     const res = reconstructMk(p, c)!;
-    expect(res.warnings.some((w) => w.kind === 'zero-branch-length')).toBe(true);
-    expect(res.warnings.some((w) => w.kind === 'unset-branch-length')).toBe(false);
-    const rootP = res.probs.get(p.rootId)!;
-    expect(rootP[0]).toBeCloseTo(0.5, 6); // collapsed to uniform, reported
-    expect(res.warnings.some((w) => w.kind === 'posterior-collapse')).toBe(true);
+    // Exact-zero likelihood (not underflow): the run must be refused with the
+    // model/data-incompatibility warning, not report a fabricated rate.
+    expect(res.warnings.some((w) => w.kind === 'model-data-incompatible')).toBe(true);
+    expect(Number.isNaN(res.rate.rate)).toBe(true);
+    expect(res.probs.size).toBe(0);
   });
 
   it('is invariant to the absolute scale of the branch lengths', () => {

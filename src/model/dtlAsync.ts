@@ -73,7 +73,14 @@ function drainToSync(reason: unknown): void {
 }
 
 function getWorker(): Worker | null {
-  if (workerUnavailable || typeof Worker === 'undefined') return null;
+  if (workerUnavailable) return null;
+  if (typeof Worker === 'undefined') {
+    // Restricted webviews / SSR / tests: fall back silently was the old
+    // behaviour, but the user deserves the same explanation as the clone
+    // failure path below. `drainToSync` sets the flag, warns and notifies once.
+    drainToSync(new Error('Worker is not available in this environment'));
+    return null;
+  }
   if (worker) return worker;
   try {
     worker = new Worker(new URL('./dtlWorker.ts', import.meta.url), { type: 'module' });
@@ -86,18 +93,53 @@ function getWorker(): Worker | null {
     };
     worker.onerror = (e) => drainToSync(e);
     worker.onmessageerror = (e) => drainToSync(e);
-  } catch {
-    workerUnavailable = true;
-    worker = null;
+  } catch (err) {
+    // Construction can throw under CSP / restricted webviews. Route it through
+    // the SAME observable fallback (console warning + toast) instead of
+    // setting the flag silently.
+    drainToSync(err);
     return null;
   }
   return worker;
 }
 
+/** Keep only the fields the DTL solver reads before structured-cloning a
+ *  request. A full Project carries gene trees, characters and analysis results
+ *  that the worker never touches; cloning them on every solve was pure lag. */
+function leanProject(p: Project): Project {
+  const nodes: Record<string, unknown> = {};
+  for (const [id, n] of Object.entries(p.nodes)) {
+    nodes[id] = {
+      id: n.id,
+      label: n.label,
+      parentId: n.parentId,
+      childrenIds: n.childrenIds,
+      branchLength: n.branchLength,
+      age: n.age,
+    };
+  }
+  return {
+    ...p,
+    nodes: nodes as Project['nodes'],
+    geneTrees: [],
+    characters: [],
+    analysisResults: [],
+    events: [],
+    customEdges: [],
+    calibrationPoints: [],
+    layerStore: {},
+  };
+}
+
 function run(request: Omit<DtlWorkerRequest, 'id'>): Promise<AsyncDtlResult> {
   const w = getWorker();
   const id = nextRequestId++;
-  const full: DtlWorkerRequest = { ...request, id };
+  const full: DtlWorkerRequest = {
+    ...request,
+    id,
+    species: leanProject(request.species),
+    gene: leanProject(request.gene),
+  };
   if (!w) return Promise.resolve(runSync(full));
   return new Promise((resolve) => {
     pending.set(id, { request: full, resolve });

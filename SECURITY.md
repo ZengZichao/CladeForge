@@ -4,13 +4,13 @@
 
 ## Supported versions
 
-CladeForge is at v0.3.1 and pre-1.0. Fixes land on the default branch and are picked up by
+CladeForge is at v0.4.0 and pre-1.0. Fixes land on the default branch and are picked up by
 whatever release is current at the time; there is no long-term-support branch.
 
 | Version | Supported |
 |---------|-----------|
-| 0.3.x   | Yes       |
-| < 0.3.0 | No        |
+| 0.4.x   | Yes       |
+| < 0.4.0 | No        |
 
 ## Reporting a vulnerability
 
@@ -43,9 +43,11 @@ In scope:
   security weight;
 - the Tauri capability set (`src-tauri/capabilities/default.json`) and the CSP in
   `src-tauri/tauri.conf.json` — anything that widens what the webview may reach;
-- the dependency tree. Regular version updates ignore major versions; security updates are
-  enabled and can cross a major when an advisory requires it. A vulnerable pinned version can
-  still persist, so reporting it is useful even if `npm audit` already knows.
+- the dependency tree. Regular version updates ignore major versions and are opened weekly by
+  Dependabot (`.github/dependabot.yml`: npm, cargo and the Actions used by the release pipeline);
+  security updates are enabled in the repository settings and can cross a major when an advisory
+  requires it. A vulnerable pinned version can still persist, so reporting it is useful even if
+  `npm audit` already knows.
 
 Out of scope:
 
@@ -54,11 +56,18 @@ Out of scope:
 
 ## Known limitations
 
-Pre-built release artifacts are **unsigned**. There is no notarisation, no code signing on
-Windows, and no published checksum — `.github/workflows/release.yml` attaches the installers and
-nothing else. A macOS user has to clear Gatekeeper on first launch. This
-is a real gap; treat a downloaded binary as unverified and prefer building from source if that
-matters to you.
+Pre-built release artifacts are **unsigned**. There is no notarisation and no code signing on
+Windows, so macOS Gatekeeper blocks the first launch and Windows SmartScreen shows a warning.
+Since 2026-12-15 the release pipeline attaches a `SHA256SUMS.txt` covering every published
+installer (the `verify-assets` job in `.github/workflows/release.yml`), so a download can be
+checked against the bytes CI produced:
+
+```
+sha256sum -c SHA256SUMS.txt        # macOS: shasum -a 256 -c SHA256SUMS.txt
+```
+
+A checksum proves the file matches what CI built; it does not establish who built it. Treat a
+downloaded binary as unverified and prefer building from source if that matters to you.
 
 **A transitive `glib` unsoundness that this repository cannot patch.** `glib` 0.18.5 is flagged by
 RUSTSEC-2024-0429 / GHSA-wrw7-89jp-8q8g (medium): the `Iterator` and `DoubleEndedIterator`

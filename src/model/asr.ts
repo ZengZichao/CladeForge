@@ -103,6 +103,9 @@ export type AsrWarningKind =
   | 'no-usable-observations'
   /** Observed tips exist, but the rate profile is completely flat (no information). */
   | 'flat-rate-profile'
+  /** The model assigns probability 0 to the observed data (e.g. conflicting
+   *  states joined by a zero-length path) — not a numerical underflow. */
+  | 'model-data-incompatible'
   /** The 95% profile interval has no finite upper bound: a saturation plateau. */
   | 'rate-upper-bound-unreached';
 
@@ -406,15 +409,28 @@ function mlRateEr(
     if (v < minVal) minVal = v;
     if (v > maxVal) maxVal = v;
   }
-  const flat = maxVal - minVal <= 1e-9 * (1 + Math.abs(maxVal));
+  const flat =
+    Number.isFinite(maxVal) && Number.isFinite(minVal)
+      ? maxVal - minVal <= 1e-9 * (1 + Math.abs(maxVal))
+      : false;
   const profileSkeleton = (ci: [number, number], logL: number): AsrRateProfile => ({
     grid,
     atLowerBound: Math.abs(bestLog - -12) <= 1e-9,
     atUpperBound: bestLog >= 2 - 1e-9,
     upperPlateau: !Number.isFinite(ci[1]),
     upperBoundUndetermined: !Number.isFinite(ci[1]),
-    plateauGain: Math.max(0, maxVal - logL),
+    plateauGain: Number.isFinite(maxVal) && Number.isFinite(logL) ? Math.max(0, maxVal - logL) : 0,
   });
+  if (!Number.isFinite(bestVal) || !Number.isFinite(maxVal)) {
+    // Exact-zero likelihood (or a non-finite grid): no rate is identifiable.
+    return {
+      rate: Number.NaN,
+      logLikelihood: bestVal,
+      ci: [Number.NaN, Number.NaN],
+      flat: false,
+      profile: profileSkeleton([Number.NaN, Number.NaN], bestVal),
+    };
+  }
   if (flat) {
     return {
       rate: Number.NaN,
@@ -670,6 +686,21 @@ export function reconstructMk(
   const rateMethod = options.rateMethod ?? 'ml';
   if (rateMethod === 'ml') {
     const ml = mlRateEr(project, ctxBase, logPofRate);
+    // A non-finite optimum means the observations have probability EXACTLY
+    // zero under the model (typically conflicting states joined by a zero
+    // length path), not that the profile is flat or numerically underflowed.
+    // Reporting a rate/CI here would fabricate an estimate.
+    if (!Number.isFinite(ml.logLikelihood)) {
+      return refuseWith({
+        kind: 'model-data-incompatible',
+        message: tr(
+          '观测数据在当前模型下的似然精确为 0（通常是零长枝连接的末端状态互相冲突）：这不是数值下溢，也不存在可估计的替换速率。请检查零长枝或冲突的状态赋值。',
+          'The observations have probability exactly 0 under the current model (typically conflicting tip states joined by zero-length branches). This is not numerical underflow and no substitution rate can be estimated. Check the zero-length branches or the conflicting state assignments.',
+        ),
+        count: scoredTipCount,
+        nodeIds: [],
+      });
+    }
     // Observed tips exist, but the profile never left its first grid value:
     // every rate explains the data equally well (e.g. every observation is a
     // polymorphic set spanning all states). Same fabrication trap as above.

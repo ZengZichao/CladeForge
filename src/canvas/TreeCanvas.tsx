@@ -28,6 +28,7 @@ import {
   type BranchStyle,
   type NodeId,
   type Point,
+  type Project,
   type ViewTransform,
 } from '../model/types';
 import {
@@ -76,6 +77,28 @@ import { S, tr } from '../ui/strings';
 const MINIMAP_MIN_NODES = 60;
 
 /**
+ * Drop selected nodes whose selected ancestor is already in the list.
+ *
+ * `constrainedMoveNode` propagates a depth move to the whole subtree, so a
+ * selected descendant is moved by its selected ancestor's call; processing it
+ * again read the freshly pinned position as its origin and shifted it twice.
+ * Cycle-guarded: a hand-edited file can carry a parent loop.
+ */
+function selectionRoots(project: Project, sel: NodeId[]): NodeId[] {
+  const selected = new Set(sel);
+  return sel.filter((id) => {
+    const seen = new Set<NodeId>();
+    let cur = project.nodes[id];
+    while (cur?.parentId && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      if (selected.has(cur.parentId)) return false;
+      cur = project.nodes[cur.parentId];
+    }
+    return true;
+  });
+}
+
+/**
  * The last `loadCounter` this canvas auto-fitted for. Module scope, NOT a
  * component ref: the keyed subtree remounts on a language switch (App's
  * `key={lang}`), and a ref restarts at 0 — `0 !== loadCounter` then re-fired
@@ -87,18 +110,19 @@ export function TreeCanvas() {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const spaceHeld = useSpaceHeld();
+  const [spaceHeld, spaceDown] = useSpaceHeld();
 
   // M36 (UI_UX_REVIEW): space-pan had no affordance — the cursor stayed
   // default while space was held. grab announces "you can pan now"; the
   // grabbing state during the actual drag is set imperatively in useDrag.
+  // The dependency is the rendering mirror, not `spaceHeld.current`: a ref
+  // cannot trigger a re-render, so keying on it painted nothing.
   useEffect(() => {
     const el = svgRef.current;
     if (!el) return;
-    if (spaceHeld.current) el.style.setProperty('cursor', 'grab');
+    if (spaceDown) el.style.setProperty('cursor', 'grab');
     else el.style.setProperty('cursor', '');
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- spaceHeld is a ref, so .current is not a reactive dependency; the grab cursor is painted imperatively by useCanvasGestures and this effect only covers the resting state.
-  }, [spaceHeld.current]);
+  }, [spaceDown]);
 
   const projectRaw = useStore((s) => s.project);
   // 用户反馈 (2026-11-23): the gene tree always lives INSIDE the species tree,
@@ -393,9 +417,12 @@ export function TreeCanvas() {
       if (w <= 0 || h <= 0) return;
       // Grow the box by the label text before fitting, so what the user sees
       // after "fit" is the whole tree INCLUDING taxon names, and matches the
-      // exported figure.
+      // exported figure. Use the DERIVED document this canvas renders (gene
+      // edit forces a cladogram; the reconciliation species editor prepares its
+      // own copy): the raw store document can carry a different layout type, so
+      // its label geometry described a tree that is not on screen.
       const box = boundsWithLabels(
-        useStore.getState().project,
+        project,
         layout.positions,
         layout.visible,
         layout.bounds,
@@ -407,7 +434,7 @@ export function TreeCanvas() {
       const maxScale = useStore.getState().fitMaxScale ?? 8;
       setView(fitView(box, w, h, undefined, maxScale));
     },
-    [setView],
+    [project, setView],
   );
   // M38 (UI_UX_REVIEW): the first auto-fit ran on the FIRST nonzero size,
   // which could predate the persisted panel widths being applied — the fit then
@@ -629,6 +656,23 @@ export function TreeCanvas() {
         const next = topologicalNeighbour(project, sel[0], e.key as
           'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight');
         if (next && project.nodes[next]) {
+          // A collapsed parent hides its children from the canvas, so the old
+          // code moved a perfectly invisible "focus" onto one of them: nothing
+          // highlighted, yet Delete would remove the hidden subtree. Reveal the
+          // path first, then navigate.
+          if (!layoutRef.current.visible.has(next)) {
+            apply((d) => {
+              const seen = new Set<NodeId>();
+              let cur = d.nodes[next];
+              while (cur?.parentId && !seen.has(cur.id)) {
+                seen.add(cur.id);
+                const parent = d.nodes[cur.parentId];
+                if (!parent) break;
+                parent.collapsed = false;
+                cur = parent;
+              }
+            });
+          }
           select(next);
           focusNode(next);
         }
@@ -667,7 +711,11 @@ export function TreeCanvas() {
         const positions = layoutRef.current.positions;
         const layout = project.layout;
         st.live((d) => {
-          for (const id of sel) {
+          // Only the "roots" of the selection: a selected descendant is already
+          // carried along by its selected ancestor's subtree propagation, and
+          // running it again read the freshly pinned position as its origin and
+          // applied the delta twice.
+          for (const id of selectionRoots(project, sel)) {
             const p = positions.get(id);
             if (p) constrainedMoveNode(d, id, { x: p.x + dx, y: p.y + dy }, layout, positions);
           }
@@ -1293,6 +1341,7 @@ export function TreeCanvas() {
                 }
                 labelAngle={labelAngles.get(n.id)}
                 searchHit={searchHits?.has(n.id) ?? false}
+                planProject={project}
               />
             ))}
           {showEvents && project.events.length > 0 && (

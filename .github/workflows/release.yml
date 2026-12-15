@@ -6,7 +6,15 @@ on:
   push:
     tags:
       - "v*"
+  # A manual run MUST name the tag it is re-building. `github.ref_name` is a
+  # BRANCH name on workflow_dispatch, so the old configuration created a release
+  # tagged `main` (review M7).
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and publish, e.g. v0.4.0"
+        required: true
+        type: string
 
 # A release job has to create a release and upload assets, so it needs write
 # access to contents. This is the one workflow in the repository that does.
@@ -30,6 +38,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          # On workflow_dispatch the branch is checked out by default, which would
+          # verify code that is not the tag being released (review M7).
+          ref: ${{ inputs.tag || github.ref_name }}
       - name: Install Linux system dependencies
         # The Rust test suite links against the GTK/WebKit system libraries,
         # exactly as it does in ci.yml's desktop matrix — but this list was
@@ -48,12 +60,54 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      - name: Release tag matches every declared version
+        # The tag is the only thing that decides where an installer is published,
+        # and nothing compared it with the version stamped into the artifact
+        # names, the About box (CARGO_PKG_VERSION) and the citable CITATION.cff —
+        # so a `v0.4.1` tag could publish 0.4.0 installers and Zenodo would
+        # archive exactly that mismatch (review M6).
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          expected="${TAG#v}"
+          package_version=$(node -p "require('./package.json').version")
+          cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          conf_version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          citation_version=$(sed -n 's/^version: "\(.*\)"/\1/p' CITATION.cff | head -1)
+          echo "tag=$TAG expected=$expected package=$package_version cargo=$cargo_version tauri.conf=$conf_version citation=$citation_version"
+          for entry in "package.json=$package_version" "src-tauri/Cargo.toml=$cargo_version" "src-tauri/tauri.conf.json=$conf_version" "CITATION.cff=$citation_version"; do
+            name="${entry%%=*}"
+            value="${entry#*=}"
+            if [ "$value" != "$expected" ]; then
+              echo "::error::$name declares '$value' but the released tag says '$expected'"
+              exit 1
+            fi
+          done
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      - name: The desktop bundle must not carry the GitHub Pages base path
+        # `npm run build` alone produces a Pages build (`/CladeForge/assets/...`),
+        # while the Tauri window loads the same `dist/` from the bundle root, so a
+        # bundle built without `TAURI_ENV_PLATFORM` renders BLANK. The CLI sets
+        # that variable for `beforeBuildCommand`, but nothing verified the result
+        # (review L5). This rebuilds the way `tauri build` does and asserts the
+        # asset URLs are root-relative.
+        env:
+          TAURI_ENV_PLATFORM: linux
+        run: |
+          npm run build
+          if grep -q '/CladeForge/assets/' dist/index.html; then
+            echo "::error::dist/index.html still references /CladeForge/assets/... which 404s inside the Tauri window"
+            grep -o 'src="[^"]*"' dist/index.html || true
+            exit 1
+          fi
       - uses: dtolnay/rust-toolchain@stable
         with:
+          # Same pin as ci.yml; see the note there (review L6).
+          toolchain: "1.90"
           components: clippy
       - uses: swatinem/rust-cache@v2
         with:
@@ -98,6 +152,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
 
       - name: Install Linux system dependencies
         if: matrix.os == 'ubuntu-latest'
@@ -138,16 +194,60 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: CladeForge ${{ github.ref_name }}
+          tagName: ${{ inputs.tag || github.ref_name }}
+          releaseName: CladeForge ${{ inputs.tag || github.ref_name }}
           releaseDraft: true
           releaseBody: |
-            Automated build for `${{ github.ref_name }}`, produced by
+            Automated build for `${{ inputs.tag || github.ref_name }}`, produced by
             `.github/workflows/release.yml` on commit `${{ github.sha }}`.
 
             This release is a **draft**. Artifacts were built and attached
             automatically after the test suite passed on the tagged commit;
             publishing is a separate manual step.
 
-            Binaries are unsigned. macOS will gatekeep them on first open.
+            Binaries are **unsigned** (no Apple notarisation, no Windows code
+            signing). macOS Gatekeeper blocks the first launch and Windows
+            SmartScreen warns. `SHA256SUMS.txt` is attached by the
+            `verify-assets` job — check your download against it before opening:
+
+            ```
+            sha256sum -c SHA256SUMS.txt    # macOS: shasum -a 256 -c SHA256SUMS.txt
+            ```
           args: --target ${{ matrix.target }} ${{ matrix.args }}
+
+  # Aggregates the platform legs. tauri-action appends each platform's assets to
+  # the same draft release, so a leg that failed leaves a draft that LOOKS
+  # complete — `fail-fast: false` above only decides whether one failure cancels
+  # the others, it cannot express "all or nothing" (review L10). Nothing produced
+  # a checksum for the unsigned binaries either (review L9). Both gaps close here,
+  # in one place that sees the whole release.
+  verify-assets:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Check every platform's artifact and attach SHA256SUMS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cd release-assets
+          gh release download "$TAG" --dir .
+          ls -l
+          missing=""
+          for pattern in "*aarch64.dmg" "*x64.dmg" "*x64-setup.exe" "*x64_en-US.msi" "*amd64.deb" "*amd64.AppImage"; do
+            if ! compgen -G "$pattern" > /dev/null; then
+              missing="$missing $pattern"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::draft release $TAG is missing:$missing — do not publish it"
+            exit 1
+          fi
+          sha256sum $(ls | grep -v '^SHA256SUMS.txt$') > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --clobber

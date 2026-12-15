@@ -1,6 +1,16 @@
 {
   "identifier": "default",
-  "description": "Capabilities for the main CladeForge window: native open/save dialogs and opening the repository URL in the default browser. File IO goes through the app commands (read_text_file / write_text_file / write_binary_file), which validate every path against a narrow allow-list - the user's Documents, Desktop and Downloads folders, the per-user temporary directory, and folders chosen in a native dialog - rejecting relative paths, '..' traversal and symlink escapes. No broad filesystem capability is granted: tauri-plugin-fs is initialised only to own the dialog-approval record (Tauri's filesystem scope), and no fs:* permission is listed here, so none of its commands are reachable from the webview.",
+  "description": "Capabilities for the main CladeForge window: native open/save dialogs and opening the repository URL in the default browser. File IO goes through the app commands (read_text_file / write_text_file / write_binary_file), which validate every path against a narrow allow-list - the user's Documents, Desktop and Downloads folders, the per-user temporary directory, folders chosen in a native dialog, and the exact documents the OS handed this process (double-clicked file associations). Relative paths, '..' traversal and symlink escapes are rejected. No broad filesystem capability is granted: tauri-plugin-fs is initialised only to own the dialog-approval record (Tauri's filesystem scope), and no fs:* permission is listed here, so none of its commands are reachable from the webview. The opener permission carries an explicit scope: 'opener:allow-open-url' on its own has no scope entries, and the plugin builds its allow-list from those entries, so an unscoped grant matched NOTHING and silently turned the About dialog's link into a clipboard fallback. The scope is the repository URL only; the pattern matcher is a case-sensitive glob, hence both spellings of the account name.",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:default", "opener:allow-open-url"]
+  "permissions": [
+    "core:default",
+    "dialog:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://github.com/ZengZichao/*" },
+        { "url": "https://github.com/zengzichao/*" }
+      ]
+    }
+  ]
 }

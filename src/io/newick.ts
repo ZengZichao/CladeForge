@@ -34,8 +34,9 @@
 // `root.meta.rooted`, and a trifurcate root with no declaration is recorded as
 // unrooted (the shape IQ-TREE / RAxML / MrBayes emit). Exporters read that flag
 // — `serializeNexus` writes `[&R]` or `[&U]`, and `serializeNewick(…, {rootedMarker: true})`
-// appends `[&U]` but deliberately never `[&R]` (see `NewickSerializeOptions`) —
-// so an unrooted import can no longer come back out as a rooted tree.
+// writes the marker the document declared (`[&U]` or `[&R]`; see
+// `NewickSerializeOptions`) — so neither an unrooted nor an explicitly rooted
+// import flips its polarity on a round trip.
 
 import { createEmptyProject } from '../model/sampleTree';
 import { inferSupportScale, newId } from '../model/treeOps';
@@ -287,7 +288,11 @@ function nodeToken(node: TreeNode, unnamedAs = ''): string {
     // (`unnamed_1`, …) rather than the node id: ids are random nanoids, so a name
     // derived from an id would invent a *different* fake taxon on every export and
     // every re-parse.
-    return unnamedAs || 'unnamed';
+    //
+    // The placeholder is QUOTED: bare `unnamed_1` is read back as `unnamed 1`
+    // (Newick's unquoted-underscore rule), so every export→import cycle renamed
+    // the stand-in. Quoting keeps the label byte-identical across the round trip.
+    return `"${(unnamedAs || 'unnamed').replace(/"/g, '""')}"`;
   }
   if (node.childrenIds.length > 0 && isFiniteNumber(node.support)) return String(node.support);
   return '';
@@ -351,6 +356,8 @@ function parseSegment(
   supportConvention: 'auto' | SupportScale = 'auto',
   /** The raw segment text, for line/column positions in parse errors. */
   source = '',
+  /** Rootedness already declared by the enclosing file, if any. */
+  declaredRooted?: boolean,
 ): Project {
   const nodes: Record<NodeId, TreeNode> = {};
   // The node-count guard below must not ask `Object.keys(nodes).length` for every
@@ -632,7 +639,7 @@ function parseSegment(
   // A Newick file may say (explicitly or by its shape) that the tree is unrooted.
   // Recording that on the root's meta is what stops the NEXUS / Newick exporters
   // from claiming `[&R]` for an IQ-TREE / RAxML output.
-  resolveRootedness(project, issues);
+  resolveRootedness(project, issues, declaredRooted);
 
   // PM-31: duplicate tip labels used to be handled only at NEXUS export
   // (rewritten base_2 + notices), while the canvas and inspector stayed silent —
@@ -692,7 +699,7 @@ const ROOTEDNESS_COMMENT = /^&\s*([RUru])\s*$/;
  *   3. a binary root with no declaration stays silent (`undefined`), which is
  *      CladeForge's convention (an adjacency tree edited in-app is rooted).
  */
-function resolveRootedness(project: Project, issues: string[]): void {
+function resolveRootedness(project: Project, issues: string[], declaredRooted?: boolean): void {
   const root = project.nodes[project.rootId];
   if (!root) return;
   const comments = nodeComments(root);
@@ -714,6 +721,13 @@ function resolveRootedness(project: Project, issues: string[]): void {
         ),
       );
     }
+    return;
+  }
+  if (declaredRooted !== undefined) {
+    // The enclosing file already said which polarity this tree has; record it
+    // and stay silent. Letting the shape heuristic run would print "treated as
+    // unrooted" for a tree the same file just declared rooted.
+    root.meta = { ...root.meta, rooted: declaredRooted };
     return;
   }
   if (root.childrenIds.length >= 3) {
@@ -746,6 +760,13 @@ export interface NewickParseOptions {
    * a real 1% bootstrap can never be re-read as 100%.
    */
   supportConvention?: 'auto' | SupportScale;
+  /**
+   * Rootedness the ENCLOSING file already declared (a NEXUS TREE statement's
+   * `[&R]` / `[&U]`, which is stripped before the Newick text reaches here).
+   * When set, the shape heuristic does not run: a trifurcate tree declared
+   * rooted must not also be told "treated as unrooted ([&U])".
+   */
+  declaredRooted?: boolean;
 }
 
 /**
@@ -900,7 +921,15 @@ export function parseNewickTrees(
   assertTreeCount(segments.length);
   const projects = segments.map((seg, idx) => {
     budget.tree = 0; // per-tree ceiling resets; the document ceiling does not
-    return parseSegment(seg, segments.length > 1 ? `${name} (${idx + 1})` : name, issues, budget, convention, segSources[idx]);
+    return parseSegment(
+      seg,
+      segments.length > 1 ? `${name} (${idx + 1})` : name,
+      issues,
+      budget,
+      convention,
+      segSources[idx],
+      options.declaredRooted,
+    );
   });
   return { projects, issues };
 }
@@ -919,11 +948,14 @@ export function parseNewick(input: string, name = 'Imported tree'): Project {
 
 export interface NewickSerializeOptions {
   /**
-   * Append the declared rootedness to the root node as a `[&U]` comment.
-   * Only an UNROOTED document is annotated: a CladeForge tree that never said
-   * anything is rooted by convention, so writing `[&R]` on every export would be
-   * an unfounded always-rooted claim. `nexus.ts` leaves this off because a TREE
-   * statement carries its own `[&R]` / `[&U]` marker.
+   * Append the declared rootedness to the root node as a `[&U]` / `[&R]`
+   * comment. An unrooted document gets `[&U]`; a document that EXPLICITLY
+   * declared `[&R]` keeps it, so the manual's "what came in comes out" promise
+   * holds. A tree that never declared anything stays unmarked: CladeForge's
+   * convention is already "rooted", and writing `[&R]` on every export would be
+   * an unfounded always-rooted claim about files that said nothing.
+   * `nexus.ts` leaves this off because a TREE statement carries its own
+   * `[&R]` / `[&U]` marker.
    */
   rootedMarker?: boolean;
   /**
@@ -933,6 +965,26 @@ export interface NewickSerializeOptions {
    * not a real branch. The manual documents the choice.
    */
   rootBranchLength?: 'write' | 'omit';
+}
+
+/**
+ * A comment body that is safe to wrap in `[...]`. Parsed comments may legally
+ * contain NESTED brackets (`[a[b]c]` in a NEXUS TREE statement), and dropping
+ * every bracket rewrote the annotation text (`a[b]c` → `abc`). Keep the body
+ * verbatim when its brackets are balanced; only an UNBALANCED body is stripped,
+ * because emitting it would leave a stray `]` that breaks (or hangs) the next
+ * parse.
+ */
+function safeCommentText(c: string): string {
+  let depth = 0;
+  for (const ch of c) {
+    if (ch === '[') depth += 1;
+    else if (ch === ']') {
+      depth -= 1;
+      if (depth < 0) return c.replace(/[[\]]/g, '');
+    }
+  }
+  return depth === 0 ? c : c.replace(/[[\]]/g, '');
 }
 
 export function serializeNewick(
@@ -956,6 +1008,11 @@ export function serializeNewick(
   // right so repeated exports of the same document agree.
   const unnamed = new Map<NodeId, string>();
   {
+    // A placeholder must not collide with a real label: when a tip is already
+    // named `unnamed_1`, stand-ins for the unnamed tips skip that number instead
+    // of producing two distinct tips with the same name.
+    const taken = new Set<string>();
+    for (const n of Object.values(nodes)) if (n.label) taken.add(n.label);
     let k = 0;
     const walk: NodeId[] = [rootId];
     while (walk.length) {
@@ -965,7 +1022,13 @@ export function serializeNewick(
       if (n.childrenIds.length === 0) {
         if (!n.label) {
           k += 1;
-          unnamed.set(id, `unnamed_${k}`);
+          let candidate = `unnamed_${k}`;
+          while (taken.has(candidate)) {
+            k += 1;
+            candidate = `unnamed_${k}`;
+          }
+          taken.add(candidate);
+          unnamed.set(id, candidate);
         }
       } else {
         for (let i = n.childrenIds.length - 1; i >= 0; i -= 1) walk.push(n.childrenIds[i]);
@@ -995,7 +1058,7 @@ export function serializeNewick(
       supportComment(n),
       // One `[...]` group per preserved comment — never a merged blob, so a
       // document with several annotations survives the round-trip.
-      ...nodeComments(n).map((c) => c.replace(/[[\]]/g, '')),
+      ...nodeComments(n).map(safeCommentText),
     ];
     for (const safe of texts) {
       // Square brackets are stripped so a comment can never emit an unbalanced
@@ -1008,13 +1071,13 @@ export function serializeNewick(
   // Written as a comment on the ROOT node — `((A,B),C)R[&U];` — which is the
   // shape this parser itself reads back (`resolveRootedness`), so an unrooted
   // document survives a write → read cycle instead of silently becoming rooted.
-  // The mirror case needs the marker too: an EXPLICITLY rooted trifurcation is
-  // re-read as unrooted (a 3-way root is the unrooted signature), so a document
-  // that said "rooted" must leave `[&R]` behind or the round trip flips it.
+  // A document that explicitly declared `[&R]` keeps that marker too: a
+  // trifurcate root would otherwise be re-read as unrooted, and a binary root
+  // would silently lose a declaration the source file made.
   const rootedMeta = nodes[rootId]?.meta?.rooted;
   const needsU =
     options.rootedMarker && rootedMeta === false && !/\[&\s*[Uu]\s*\]$/.test(rootPart);
-  const needsR = options.rootedMarker && rootedMeta === true && (nodes[rootId]?.childrenIds.length ?? 0) >= 3;
+  const needsR = options.rootedMarker && rootedMeta === true;
   const marker = needsU ? '[&U]' : needsR ? '[&R]' : '';
   return `${rootPart}${marker};`;
 }
