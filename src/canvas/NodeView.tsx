@@ -7,8 +7,15 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../model/store';
-import { renameNode } from '../model/treeOps';
-import { DEFAULT_NODE_STYLE, type NodeStyle, type Orientation, type Point, type TreeNode } from '../model/types';
+import { renameNode, depthOf } from '../model/treeOps';
+import {
+  DEFAULT_NODE_STYLE,
+  type NodeStyle,
+  type Orientation,
+  type Point,
+  type Project,
+  type TreeNode,
+} from '../model/types';
 import {
   HYPOTHESIS_NOTE_PAD,
   hypothesisNoteFontSize,
@@ -45,6 +52,13 @@ interface NodeViewProps {
   canvasBg?: string;
   /** GUI-B OBS-03: this node matches the live search query. */
   searchHit?: boolean;
+  /**
+   * Document whose GEOMETRY the canvas actually draws. In gene-tree edit and
+   * the reconciliation species editor TreeCanvas renders a derived copy (forced
+   * cladogram / prepared embedded document); the label stagger must be planned
+   * on that copy, not on the raw store document.
+   */
+  planProject?: Project;
 }
 
 function Marker({
@@ -92,8 +106,12 @@ export const NodeView = memo(function NodeView({
   labelAngle,
   canvasBg,
   searchHit,
+  planProject,
 }: NodeViewProps) {
   const selected = useStore((s) => s.selection.includes(node.id));
+  // Roving tab index must have exactly ONE stop: with a multi-selection every
+  // selected node used to be tabIndex 0, so Tab walked the whole selection.
+  const primaryId = useStore((s) => s.selection[0] ?? null);
   const apply = useStore((s) => s.apply);
   // Label stagger (see eventBadgeLayout): the collision planner needs the whole
   // document + layout, and NodeView only receives its own position, so read the
@@ -177,10 +195,11 @@ export const NodeView = memo(function NodeView({
   const labelNudge = useMemo(() => {
     if (!showLabel) return 0;
     const opts = { showEras, eraLevel };
+    const geometryProject = planProject ?? project;
     const plan =
-      (interacting ? getLastCanvasCollisionPlan(opts) : null) ?? getCanvasCollisionPlan(project, opts);
+      (interacting ? getLastCanvasCollisionPlan(opts) : null) ?? getCanvasCollisionPlan(geometryProject, opts);
     return plan?.nudges.get(node.id) ?? 0;
-  }, [node.id, showLabel, project, showEras, eraLevel, interacting]);
+  }, [node.id, showLabel, project, planProject, showEras, eraLevel, interacting]);
   // Labels keep the renderer's natural offset unless the stagger moved them to
   // clear a neighbour (a short phylogram/time-calibrated branch can otherwise put
   // a parent's label straight through its child's label).
@@ -207,20 +226,28 @@ export const NodeView = memo(function NodeView({
   const markerStroke = characterActive && !characterColor ? C_UNKNOWN : style.stroke;
   const markerDashed = characterActive === true && !characterColor;
 
+  // `role="treeitem"` has NO implicit level, so without these a screen reader
+  // announced a 200-node tree as a flat list of level-1 items.
+  const parent = node.parentId ? project.nodes[node.parentId] : undefined;
+  const level = depthOf(project, node.id) + 1;
+  const posInSet = parent ? Math.max(1, parent.childrenIds.indexOf(node.id) + 1) : 1;
+  const setSize = parent ? Math.max(1, parent.childrenIds.length) : 1;
+  const isTabStop = primaryId ? primaryId === node.id : node.parentId === null;
+
   return (
     <g
       className="node-group"
       transform={`translate(${pos.x} ${pos.y})`}
       role="treeitem"
       aria-label={ariaLabel}
+      aria-level={level}
+      aria-posinset={posInSet}
+      aria-setsize={setSize}
       aria-selected={selected || undefined}
       aria-expanded={node.collapsed ? false : node.childrenIds.length > 0 ? true : undefined}
-      // Roving tab index: the selection carries keyboard focus, so Tab reaches
-      // the tree canvas as a real stop and Alt+arrows walk the tree from it.
-      // S10 (Sonus): with NOTHING selected the tree had no Tab dock point at
-      // all — every node started at -1. The root is a permanent stop, so Tab
-      // can always enter the tree; from there Alt+arrows walk and select.
-      tabIndex={selected || node.parentId === null ? 0 : -1}
+      // Roving tab index: exactly one stop. The first selected node carries it;
+      // with nothing selected the root does, so Tab can always enter the tree.
+      tabIndex={isTabStop ? 0 : -1}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       onDoubleClick={(e) => {

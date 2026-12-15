@@ -34,3 +34,27 @@ export function nodeMatchesSearch(node: TreeNode, query: string): boolean {
   if (!q.labelText) return true;
   return (node.label || '').toLowerCase().includes(q.labelText);
 }
+
+/**
+ * True when a collapsed ancestor keeps the node off the canvas.
+ *
+ * The search field counted every node in the document while the canvas only
+ * highlights visible ones, so a query could report one match, draw no highlight,
+ * and let Enter "select" a node the user cannot see. Both halves now use this
+ * predicate. Cycle-guarded: a hand-edited file can carry a parent loop.
+ */
+export function isHiddenByCollapse(
+  project: { nodes: Record<string, TreeNode> },
+  node: TreeNode,
+): boolean {
+  const seen = new Set<string>();
+  let parentId = node.parentId;
+  while (parentId && !seen.has(parentId)) {
+    seen.add(parentId);
+    const parent = project.nodes[parentId];
+    if (!parent) return false;
+    if (parent.collapsed) return true;
+    parentId = parent.parentId;
+  }
+  return false;
+}

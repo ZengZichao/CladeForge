@@ -11,6 +11,7 @@
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { S, tr } from './strings';
 import { isImeComposing } from './imeGuard';
+import { effectiveViewportWidth } from './viewportWidth';
 
 /**
  * Clamp a side-panel width. The ceiling is also bounded by the WINDOW: two
@@ -23,7 +24,9 @@ export function clampPanelWidth(
   minWidth: number,
   maxWidth: number,
 ): number {
-  const vw = typeof window === 'undefined' ? 1280 : window.innerWidth;
+  // Effective width, not `innerWidth`: UI scale (CSS zoom) leaves the window
+  // width unchanged while the app has much less room (see viewportWidth.ts).
+  const vw = effectiveViewportWidth();
   const cap = Math.max(minWidth, Math.min(maxWidth, Math.floor(vw / 3)));
   return Math.max(minWidth, Math.min(cap, w));
 }
@@ -89,6 +92,8 @@ export function ResizeHandle({
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      window.removeEventListener('blur', up);
       if (raf) cancelAnimationFrame(raf);
       // Final write in case the last rAF hasn't fired yet.
       if (panel) panel.style.width = `${last}px`;
@@ -97,8 +102,18 @@ export function ResizeHandle({
       document.body.style.userSelect = '';
       onCommit(last);
     };
+    // A lost pointerup (Alt-Tab, an OS dialog, a touch gesture taken over by the
+    // system) used to leave `panel-resizing`, the col-resize cursor and
+    // `user-select: none` on <body> for the rest of the session.
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* the pointer is already gone */
+    }
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    window.addEventListener('blur', up);
   };
   return (
     <div
@@ -125,7 +140,9 @@ export function ResizeHandle({
           onCommit(clampPanelWidth(width + dir * step, minWidth, maxWidth));
         } else if (e.key === 'Home' || e.key === 'End') {
           e.preventDefault();
-          onCommit(e.key === 'Home' ? minWidth : maxWidth);
+          // Same ceiling as a drag: jumping straight to `maxWidth` ignored the
+          // window-based cap and could squeeze the canvas to nothing.
+          onCommit(clampPanelWidth(e.key === 'Home' ? minWidth : maxWidth, minWidth, maxWidth));
         }
       }}
       onDoubleClick={() => onCommit(clampPanelWidth(side === 'left' ? 280 : 292, minWidth, maxWidth))}

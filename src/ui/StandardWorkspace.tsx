@@ -36,6 +36,8 @@ import { S, tr } from './strings';
 // OP-17: one shared splitter implementation for BOTH workspaces (see the
 // component's own header for the performance contract).
 import { ResizeHandle } from './ResizeHandle';
+import { effectiveViewportWidth, useEffectiveViewportWidth } from './viewportWidth';
+import { onLanguageChange } from './i18n';
 import { documentHasTree } from './documentContent';
 
 // --- side-panel resizing -----------------------------------------------------
@@ -53,13 +55,26 @@ const MAX_PANEL_WIDTH = 620;
 const NARROW_THRESHOLD = WINDOW_BREAKPOINTS.narrow;
 
 /**
+ * Panel visibility carried across a LANGUAGE-SWITCH remount only.
+ *
+ * App re-keys the whole workspace on a language switch (`key={lang}`), which is
+ * what re-labels every string — and which also threw away a "隐藏左侧面板"
+ * choice, popping the panel back open. Surface switches (standard ↔ reconciliation
+ * ↔ embedded) must still forget the hiding (CF-B-001), so the carry is armed by
+ * the i18n change listener and consumed by the next mount.
+ */
+const panelCarry = { left: false, right: false, pending: false };
+
+/**
  * Clamp a side-panel width. The ceiling is also bounded by the WINDOW: two panels
  * at the fixed 620 px maximum would consume all 1280 px of the default window and
  * leave the canvas no room at all. A third of the viewport each keeps
  * both panels usable while leaving the tree visible.
  */
 function clampPanel(w: number): number {
-  const vw = typeof window === 'undefined' ? 1280 : window.innerWidth;
+  // Effective width: UI scale (CSS zoom) shrinks the usable space without
+  // changing `innerWidth` (see viewportWidth.ts).
+  const vw = effectiveViewportWidth();
   const cap = Math.max(MIN_PANEL_WIDTH, Math.min(MAX_PANEL_WIDTH, Math.floor(vw / 3)));
   return Math.max(MIN_PANEL_WIDTH, Math.min(cap, w));
 }
@@ -378,13 +393,30 @@ export function StandardWorkspace({
   // between two panels full of controls for a tree that does not exist.
   const showPanels = !canvasIsEmpty;
 
-  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
+  const windowWidth = useEffectiveViewportWidth();
   const [leftOverlayOpen, setLeftOverlayOpen] = useState(false);
   const [rightOverlayOpen, setRightOverlayOpen] = useState(false);
   // 用户反馈: each side panel has its OWN show/hide control (independent of
-  // the ⌘. global toggle).
-  const [leftHidden, setLeftHidden] = useState(false);
-  const [rightHidden, setRightHidden] = useState(false);
+  // the ⌘. global toggle). The choice survives a remount of this subtree (a
+  // language switch re-keys the whole workspace): keeping it in component state
+  // made the hidden panel pop back open on every switch.
+  const [leftHidden, setLeftHidden] = useState(() => (panelCarry.pending ? panelCarry.left : false));
+  const [rightHidden, setRightHidden] = useState(() => (panelCarry.pending ? panelCarry.right : false));
+  // Keep the latest values reachable from the i18n listener (installed once).
+  const hiddenRef = useRef({ left: leftHidden, right: rightHidden });
+  hiddenRef.current = { left: leftHidden, right: rightHidden };
+  useEffect(() => {
+    panelCarry.pending = false;
+  }, []);
+  useEffect(
+    () =>
+      onLanguageChange(() => {
+        panelCarry.left = hiddenRef.current.left;
+        panelCarry.right = hiddenRef.current.right;
+        panelCarry.pending = true;
+      }),
+    [],
+  );
   // The master toggle owns BOTH panels. Clear independent collapses when it is
   // engaged so clearing `panelsHidden` actually restores both sides.
   useEffect(() => {
@@ -428,18 +460,13 @@ export function StandardWorkspace({
    * starts closed, so the step would spotlight nothing at all).
    */
   const navigateForTour = useCallback((_module: 'edit') => {
-    if (window.innerWidth < NARROW_THRESHOLD) {
+    if (windowWidth < NARROW_THRESHOLD) {
       setLeftOverlayOpen(true);
       setRightOverlayOpen(false);
     }
-  }, []);
+  }, [windowWidth]);
 
   const canvasHostRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const handleResize = () => setWindowWidth(window.innerWidth);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   const handleContextMenu = useCallback((e: ReactMouseEvent) => {
     e.preventDefault();

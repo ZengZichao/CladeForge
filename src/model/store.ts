@@ -130,6 +130,7 @@ function persistExportPresets(presets: ExportPreset[]): void {
 }
 import { DEFAULT_RECON_VIEW_OPTIONS, IDENTITY_VIEW } from './types';
 import { HISTORY_LIMIT, pushSnapshot, type HistoryEntry } from './history';
+import { STYLE_PRESETS } from './presets';
 import { createEmptyProject, SAMPLE_PROJECTS } from './sampleTree';
 import { applyDisplayThreshold, reconstructMk, type AsrDisplayNode, type AsrResult, type AsrOptions, DEFAULT_ASR_OPTIONS } from './asr';
 import type { DtlScenario } from './dtl';
@@ -424,6 +425,45 @@ function entryOf(
     at: Date.now(),
     ...(label && label.trim() ? { label } : {}),
   };
+}
+
+/**
+ * Which style preset (样式 › 预设) the document currently matches, if any.
+ *
+ * The preset button's `aria-pressed` / active state lives outside the history
+ * entry (presets write document defaults through a normal edit), so undo/redo
+ * used to restore the document while leaving the previously applied preset
+ * highlighted. Re-deriving the id from the restored document keeps the two in
+ * step — and makes redo light the button up again.
+ */
+function presetIdForProject(project: Project): string | null {
+  for (const preset of STYLE_PRESETS) {
+    if (project.canvas.background !== preset.background) continue;
+    const node = project.defaults.node;
+    if (
+      node.fill !== preset.nodeFill ||
+      node.stroke !== preset.nodeStroke ||
+      node.labelColor !== preset.labelColor
+    ) {
+      continue;
+    }
+    const branch = project.defaults.branch;
+    if (branch.color !== preset.branchColor) continue;
+    if (preset.branch) {
+      if (preset.branch.shape !== undefined && branch.shape !== preset.branch.shape) continue;
+      if (preset.branch.width !== undefined && branch.width !== preset.branch.width) continue;
+      if (preset.branch.opacity !== undefined && branch.opacity !== preset.branch.opacity) continue;
+      if (preset.branch.dash !== undefined && branch.dash !== preset.branch.dash) continue;
+    }
+    if (preset.gradient) {
+      const gradient = project.defaults.branchGradient;
+      if (preset.gradient.enabled !== undefined && gradient.enabled !== preset.gradient.enabled) continue;
+      if (preset.gradient.from !== undefined && gradient.from !== preset.gradient.from) continue;
+      if (preset.gradient.to !== undefined && gradient.to !== preset.gradient.to) continue;
+    }
+    return preset.id;
+  }
+  return null;
 }
 
 // NOTE on modification timestamps: they are NOT baked into the Project
@@ -1188,7 +1228,27 @@ const createDocumentSlice: StateCreator<AppState, [], [], DocumentSlice> = (set,
 
   undo: () =>
     set((s) => {
-      if (s.past.length === 0) return {};
+      // ⌘Z during a drag / held-arrow gesture must CLOSE the transaction first.
+      // Leaving it open meant the next edit found `interactionBase` set and was
+      // never recorded, and the eventual commit then pushed the pre-gesture
+      // snapshot on top of a stack the undo had already shortened (one undo
+      // resurrected the edit the user had just undone).
+      const base = s.interactionBase;
+      if (s.past.length === 0) {
+        if (!base) return {};
+        // Nothing older to restore: the shortcut aborts the gesture instead.
+        return {
+          project: base.project,
+          selection: pruneSelection(base.project, base.selection),
+          selectedEdgeId: base.selectedEdgeId,
+          view: base.view,
+          activeCharacterId: base.activeCharacterId,
+          interactionBase: null,
+          draggingId: null,
+          revision: s.revision + 1,
+          lastSavedRevision: base.project === s.savedProject ? s.revision + 1 : s.lastSavedRevision,
+        };
+      }
       const previous = s.past[s.past.length - 1];
       // Undo can resurrect gene trees (e.g. undo of a deletion). Heal the
       // pointers against the restored document so the reconciliation workspace
@@ -1198,13 +1258,19 @@ const createDocumentSlice: StateCreator<AppState, [], [], DocumentSlice> = (set,
       return {
         project: previous.project,
         past: s.past.slice(0, -1),
-        future: [entryOf(s), ...s.future],
+        // Redo must return to the state the shortcut left behind: the gesture's
+        // base when one was open (its live edits are being discarded), not the
+        // half-dragged document.
+        future: [...(base ? (base.project !== previous.project ? [base] : []) : [entryOf(s)]), ...s.future],
         selection: pruneSelection(previous.project, previous.selection),
         selectedEdgeId: previous.selectedEdgeId,
         view: previous.view,
         activeCharacterId: previous.activeCharacterId,
         activeGeneTreeId: pointers.activeGeneTreeId,
         geneSelection: pointers.geneSelection,
+        interactionBase: null,
+        draggingId: null,
+        stylePresetId: presetIdForProject(previous.project),
         revision: s.revision + 1,
         modifiedAt: new Date().toISOString(),
         // Restoring the exact document that was last saved means the document
@@ -1221,11 +1287,12 @@ const createDocumentSlice: StateCreator<AppState, [], [], DocumentSlice> = (set,
   redo: () =>
     set((s) => {
       if (s.future.length === 0) return {};
+      const base = s.interactionBase;
       const nextEntry = s.future[0];
       const pointers = reconciledGenePointers(nextEntry.project, s.activeGeneTreeId, s.geneSelection);
       return {
         project: nextEntry.project,
-        past: pushSnapshot(s.past, entryOf(s), s.historyLimit),
+        past: pushSnapshot(s.past, base ?? entryOf(s), s.historyLimit),
         future: s.future.slice(1),
         selection: pruneSelection(nextEntry.project, nextEntry.selection),
         selectedEdgeId: nextEntry.selectedEdgeId,
@@ -1233,6 +1300,9 @@ const createDocumentSlice: StateCreator<AppState, [], [], DocumentSlice> = (set,
         activeCharacterId: nextEntry.activeCharacterId,
         activeGeneTreeId: pointers.activeGeneTreeId,
         geneSelection: pointers.geneSelection,
+        interactionBase: null,
+        draggingId: null,
+        stylePresetId: presetIdForProject(nextEntry.project),
         revision: s.revision + 1,
         modifiedAt: new Date().toISOString(),
         lastSavedRevision: nextEntry.project === s.savedProject ? s.revision + 1 : s.lastSavedRevision,
@@ -1258,8 +1328,9 @@ const createDocumentSlice: StateCreator<AppState, [], [], DocumentSlice> = (set,
       const target = s.past[idx];
       const pointers = reconciledGenePointers(target.project, s.activeGeneTreeId, s.geneSelection);
       // Chronological redo path from the target: every past snapshot after it,
-      // then the state we are leaving, then whatever was already redoable.
-      const future = [...s.past.slice(idx + 1), entryOf(s), ...s.future];
+      // then the state we are leaving (the gesture base when one is open, since
+      // its live edits are discarded), then whatever was already redoable.
+      const future = [...s.past.slice(idx + 1), s.interactionBase ?? entryOf(s), ...s.future];
       return {
         project: target.project,
         past: s.past.slice(0, idx),
@@ -1270,6 +1341,9 @@ const createDocumentSlice: StateCreator<AppState, [], [], DocumentSlice> = (set,
         activeCharacterId: target.activeCharacterId,
         activeGeneTreeId: pointers.activeGeneTreeId,
         geneSelection: pointers.geneSelection,
+        interactionBase: null,
+        draggingId: null,
+        stylePresetId: presetIdForProject(target.project),
         revision: s.revision + count,
         modifiedAt: new Date().toISOString(),
         lastSavedRevision:
@@ -1287,7 +1361,7 @@ const createDocumentSlice: StateCreator<AppState, [], [], DocumentSlice> = (set,
       const pointers = reconciledGenePointers(target.project, s.activeGeneTreeId, s.geneSelection);
       return {
         project: target.project,
-        past: [...s.past, entryOf(s), ...s.future.slice(0, count - 1)],
+        past: [...s.past, s.interactionBase ?? entryOf(s), ...s.future.slice(0, count - 1)],
         future: s.future.slice(count),
         selection: pruneSelection(target.project, target.selection),
         selectedEdgeId: target.selectedEdgeId,
@@ -1295,6 +1369,9 @@ const createDocumentSlice: StateCreator<AppState, [], [], DocumentSlice> = (set,
         activeCharacterId: target.activeCharacterId,
         activeGeneTreeId: pointers.activeGeneTreeId,
         geneSelection: pointers.geneSelection,
+        interactionBase: null,
+        draggingId: null,
+        stylePresetId: presetIdForProject(target.project),
         revision: s.revision + count,
         modifiedAt: new Date().toISOString(),
         lastSavedRevision:
@@ -1495,8 +1572,12 @@ const createUISlice: StateCreator<AppState, [], [], UISlice> = (set, get) => ({
   zoomBy: (factor) =>
     set((s) => {
       const { view, viewport } = s;
-      const cx = (viewport.w || 800) / 2;
-      const cy = (viewport.h || 600) / 2;
+      // Before the canvas has been measured there is no centre to zoom around;
+      // the old 800×600 fallback zoomed around (400,300) of a window that may be
+      // nothing like that size. Nothing to do yet is the honest answer.
+      if (!(viewport.w > 0) || !(viewport.h > 0)) return {};
+      const cx = viewport.w / 2;
+      const cy = viewport.h / 2;
       const scale = Math.max(0.1, Math.min(8, view.scale * factor));
       const k = scale / view.scale;
       return { view: { scale, tx: cx - (cx - view.tx) * k, ty: cy - (cy - view.ty) * k } };
@@ -1888,8 +1969,10 @@ const createTabsSlice: StateCreator<AppState, [], [], TabsSlice> = (set, get) =>
       const tabStore = { ...s.tabStore, [s.activeTabId]: captureTab(s) };
       delete tabStore[id];
       // Preserve the tab's saved view (no auto-fit); the layout recomputes from
-      // the swapped-in project reference.
-      return { tabStore, activeTabId: id, ...restoreState(snap, s.reconViewOptions), loadCounter: s.loadCounter + 1 };
+      // the swapped-in project reference. `loadCounter` deliberately does NOT
+      // change here: TreeCanvas treats any bump as "new document, fit the whole
+      // tree", which threw away the restored zoom/pan on every tab switch.
+      return { tabStore, activeTabId: id, ...restoreState(snap, s.reconViewOptions) };
     });
     if (get().reconEditTarget === 'gene') get().enterGeneDocEdit();
   },
