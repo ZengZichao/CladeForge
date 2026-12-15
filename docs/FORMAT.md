@@ -2,11 +2,11 @@
 
 # CladeForge Project File Format (.cladeforge.json)
 
-Prose field reference companion to MANUAL §14. One envelope, explicit versions, and
-an ordered migration path — a third party can produce or consume this file
-without reading the source.
+A field-by-field guide to the project file, companion to §14 of the user manual. The file is meant
+to be readable and writable by other tools without anyone having to read the application's source
+code.
 
-## Envelope
+## Outer wrapper
 
 ```json
 {
@@ -16,38 +16,37 @@ without reading the source.
 }
 ```
 
-- `version` — the schema version the document was last validated against.
-  A `0.1.0` file migrates forward (see below); a NEWER version opens on a
-  best-effort basis and says so in the load report.
-- Unknown top-level keys are PRESERVED verbatim and written back on save.
-- A bare project object (no envelope) is accepted too.
+- `version` — the file-format version this document was last checked against.
+  A `0.1.0` file is upgraded on load (see below); a file with a newer version is
+  opened as far as possible, and the load report says so.
+- Unknown top-level keys are kept unchanged and written back on save.
+- A bare project object (no wrapper) is accepted too.
 
-## Schema version ↔ application version matrix
+## File-format version ↔ application version
 
-| schema | written by | migration |
+| format version | written by | on load |
 |---|---|---|
-| 0.1.0 | ≤ 0.1.x | upgraded to 0.2.0 on load (all new fields backfill with defaults) |
+| 0.1.0 | ≤ 0.1.x | upgraded to 0.2.0 (fields added later get their default values) |
 | 0.2.0 | ≥ 0.2.0 | current |
 
-`PROJECT_VERSION` lives in `src/model/types.ts`; the application version is
-injected from `package.json` at build time (`__APP_VERSION__`) and stamped into
-every saved file as `project.appVersion`.
+The format version is defined in the application's own model code; the application version is
+recorded in every saved file as `project.appVersion`.
 
 ## Project fields (0.2.0)
 
 | field | type | meaning |
 |---|---|---|
-| `nodes` | `Record<id, TreeNode>` | adjacency map; see TreeNode below |
+| `nodes` | `Record<id, TreeNode>` | all tree nodes, keyed by id; see TreeNode below |
 | `rootId` | id | root of the tree |
-| `customEdges` | array | user-drawn **custom links** (自定义连线, the UI object name; on the data side these are the reticulate edges, 网状关系, of `CustomEdgeKind`). DRAWING ANNOTATIONS — they never enter parsimony/Mk/DTL computation; each may carry `kind: 'hgt' \| 'hybridization' \| 'symbiosis' \| 'recombination' \| 'association'` and `note` |
+| `customEdges` | array | user-drawn **custom links** (自定义连线, the object name used in the interface; on the data side these are the reticulate edges, 网状关系, of `CustomEdgeKind`). They are annotations only — they never enter parsimony, Mk or DTL calculations; each may carry `kind: 'hgt' \| 'hybridization' \| 'symbiosis' \| 'recombination' \| 'association'` and `note` |
 | `layout` | object | mode/type/orientation/hGap/vGap + `timeUnit`, `timeAxisLength` (px; independent of topology), `timeScale: 'linear'\|'sqrt'\|'log'`, `timeLogOrigin`, `secondTimeUnit`, `supportThreshold`, `collapseBelowThreshold`, `labelLod` |
-| `canvas` | object | width/height/background (explicit colour, never a CSS variable) |
+| `canvas` | object | width/height/background (an explicit colour value, never a reference to a theme colour) |
 | `defaults` | object | the `node` / `branch` / `edge` style defaults + `branchGradient`; `edge` here is the **custom-link** style, not a tree branch (枝) |
-| `characters` | array | characters (性状) — what the UI calls a user-defined feature mapped onto the tree ("trait" is the older wording, avoided in visible text); discrete characters carry ordered `states` (id/label/color) + optional `costMatrix` (Infinity forbids a transition), `model: 'unordered'\|'wagner'\|'dollo'\|'custom'`, `weight` |
+| `characters` | array | characters (性状) — the user-defined feature mapped onto the tree (the older word "trait" is avoided in visible text); discrete characters carry ordered `states` (id/label/color) + optional `costMatrix` (Infinity forbids a transition), `model: 'unordered'\|'wagner'\|'dollo'\|'custom'`, `weight` |
 | `events` | array | evolutionary events; `typeId` keys the catalogue (built-ins + `customEventTypes`), per-event marker overrides optional |
 | `layers` / `activeLayerId` / `layerStore` | — | hypothesis layers; each layer may carry `statement`, `prediction`, `status`, `evidence[]`, `author`, `createdAt/updatedAt`; the non-active snapshots live in `layerStore` |
 | `environmentalEvents` | array | dated context bands on the time axis |
-| `calibrationPoints` | array | fossil constraint notes `{nodeId, minAge, maxAge, source?}` — annotation + validation, NOT a dating computation |
+| `calibrationPoints` | array | fossil constraint notes `{nodeId, minAge, maxAge, source?}` — annotation and validation only, NOT a dating computation |
 | `geneTrees` | array | embedded gene trees for DTL; `assumptions` keyed by gene node id. Each assumption may additionally carry the OPTIONAL embedded-view path fields `branchFraction` (0–1 position within the host species branch; clamped on load) and `transferDonor` (species node id of an explicit HGT donor outside the recipient subtree; dropped on load when the node no longer exists) — see the embedded reconciliation view |
 | `reconCosts` | object | DTL cost vector `{dup, transfer, loss}` |
 | `reconOptions` | object | `{freeRoot? (default false), rootTransferCost?, tiePriority?, }` |
@@ -81,18 +80,18 @@ every saved file as `project.appVersion`.
 - `supportScale` is declared at import (0–1 fraction vs 0–100 percent); a value
   of `1` means **1%** under the percent convention and **100%** under the
   fraction convention — consumers MUST read the scale.
-- `meta` is ROUND-TRIP-CRITICAL and must survive a load/save cycle verbatim:
+- `meta` must survive a load/save cycle unchanged:
   - `meta.rooted` records an explicit `[&R]` / `[&U]` declaration from the
     source file (a trifurcate root is re-read as *unrooted*, so an explicitly
-    rooted wide root exports with `[&R]` to keep the round trip stable);
+    rooted wide root exports with `[&R]` to keep the result stable);
   - `meta.comments` keeps every Newick bracket comment on the node, oldest
     first, so annotations survive a write → read cycle;
   - `meta.nhx` is the parsed `&&NHX:` key/value map of the node's NHX
     annotation.
-- Newick comment POSITION is not part of the contract: a comment written
-  before a branch length (`A[comment]:1`) is written back after it
-  (`A:1[comment]`). The text is preserved verbatim, but strict third-party
-  parsers that key on comment position may read the two differently.
+- The POSITION of a Newick comment is not part of the contract: a comment
+  written before a branch length (`A[comment]:1`) is written back after it
+  (`A:1[comment]`). The text is kept unchanged, but strict third-party parsers
+  that key on comment position may read the two differently.
 
 ## Minimal file
 
@@ -127,33 +126,31 @@ every saved file as `project.appVersion`.
 Copy the JSON above into `minimal.cladeforge.json` and open it — that is the
 whole format for a two-tip tree.
 
-## Non-finite numbers on the wire (`cf-nonfinite`)
+## Non-finite numbers in the file (`cf-nonfinite`)
 
-JSON has no literal for `Infinity` / `-Infinity` / `NaN`, and
-`JSON.stringify` degrades all three to `null`. CladeForge cost matrices USE
-non-finite values as DATA — a Sankoff step-matrix cell of `Infinity` means
-"this transition is forbidden". A `null` there would silently turn a
-forbidden transition into a default cost, so every CladeForge writer
-(`serializeProject`, the workspace autosave) emits a tagged object in place
-of the number:
+JSON has no literal for `Infinity` / `-Infinity` / `NaN`, and ordinary JSON writers turn all three
+into `null`. CladeForge cost matrices USE non-finite values as DATA — a Sankoff step-matrix cell of
+`Infinity` means "this transition is forbidden". A `null` there would silently turn a forbidden
+transition into a default cost, so every CladeForge writer (the project serialiser, the workspace
+autosave) writes a tagged object in place of the number:
 
 ```json
 "costMatrix": [[0, {"cf-nonfinite": "Infinity"}], [1, 0]]
 ```
 
-| tag value | revives as |
+| tag value | reads back as |
 |---|---|
 | `"Infinity"` | `+Infinity` (forbidden transition) |
 | `"-Infinity"` | `-Infinity` |
 | `"NaN"` | `NaN` |
 
 A reader MUST recognise the `{"cf-nonfinite": …}` marker key inside numeric
-arrays and revive it, or forbid transitions collapse to ordinary costs. The
+arrays and turn it back into the number, or forbidden transitions collapse to ordinary costs. The
 marker only ever appears where a number was expected; a plain number is
 written as-is.
 
-## JSON Schema
+## Machine-readable format definition
 
-A separate JSON Schema file is not published yet. This document is the prose field
-reference, and `src/model/types.ts` is the single source of truth; do not assume a
-`schemas/project-0.2.0.schema.json` file exists.
+A separate machine-readable definition file (a JSON Schema) is not published yet. This document is
+the written field reference, and the application's own model code is the final authority; do not
+assume a `schemas/project-0.2.0.schema.json` file exists.
