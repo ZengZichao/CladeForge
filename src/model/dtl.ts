@@ -518,7 +518,7 @@ export function solveDtl(
 
     // A fresh object: `cell` is mutated with its tie set below, so it must never
     // alias a shared constant.
-    let cell: Cell = { cost: INF, kind: 'none' };
+    let cell: Cell;
     const kids = kidsOf.get(g) ?? [];
 
     if (kids.length === 0) {

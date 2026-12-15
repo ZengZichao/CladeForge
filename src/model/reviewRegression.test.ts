@@ -15,7 +15,7 @@ import { mapTipsByLabel, minLossesBetween, scenarioSummary } from './reconciliat
 import { reconstructMk } from './asr';
 import { parsimony, presetCostMatrix } from './parsimony';
 import { discreteSignal, fritzPurvisD } from './stats';
-import type { Character, Project, ReconCosts } from './types';
+import type { Character, GeneNodeAssumption, Project, ReconCosts } from './types';
 
 const COSTS: ReconCosts = { dup: 2, transfer: 3, loss: 1 };
 
@@ -185,7 +185,7 @@ describe('2026-12-15 review fixes', () => {
     const gene = parseNewick('((A:1,B:1):1,(C:1,D:1):1);');
     const { mappings } = mapTipsByLabel(species, gene);
     const sc = solveDtl(species, gene, COSTS, mappings, {}).scenario!;
-    const prev: Record<string, any> = {};
+    const prev: Record<string, GeneNodeAssumption> = {};
     for (const [id, place] of Object.entries(sc.placements)) {
       prev[id] = { speciesNode: place, meta: { confidence: 'high' }, branchFraction: 0.4 };
     }
@@ -279,26 +279,27 @@ describe('2026-12-15 review fixes', () => {
     const species = parseNewick('((A:1,B:1):1,C:1);');
     const gene = parseNewick('((A:1,B:1):1,C:1);');
     const { mappings } = mapTipsByLabel(species, gene);
-    const originalWorker = (globalThis as any).Worker;
+    const g = globalThis as { Worker?: unknown };
+    const originalWorker = g.Worker;
     const warnings: unknown[][] = [];
     const spy = vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
       warnings.push(args);
     });
     try {
       vi.resetModules();
-      (globalThis as any).Worker = class {
+      g.Worker = class {
         constructor() {
           throw new Error('CSP blocked Worker');
         }
       };
       const mod = await import('./dtlAsync');
       const r = await mod.solveDtlAsync(species, gene, COSTS, mappings, {});
-      expect((r as any).error).toBeUndefined();
-      expect((r as any).scenario.cost).toBe(0);
+      expect(r.error).toBeUndefined();
+      expect(r.scenario!.cost).toBe(0);
       expect(warnings.some((args) => String(args[0]).includes('worker unavailable'))).toBe(true);
     } finally {
       spy.mockRestore();
-      (globalThis as any).Worker = originalWorker;
+      g.Worker = originalWorker;
     }
   });
 
@@ -306,7 +307,7 @@ describe('2026-12-15 review fixes', () => {
     const p = parseNewick('((A,B)X,C)R;');
     const R = nodeByLabel(p, 'R');
     const C = nodeByLabel(p, 'C');
-    addCustomEdge(p, R, C, { color: '#000', width: 1, dash: 'solid', arrow: false, curvature: 0 } as any);
+    addCustomEdge(p, R, C, { color: '#000', width: 1, dash: 'solid', arrow: false, curvature: 0 });
     expect(rerootAtNode(p, nodeByLabel(p, 'A'))).toBe(true);
     expect(p.customEdges.every((e) => e.sourceId !== e.targetId)).toBe(true);
     const keys = p.customEdges.map((e) => `${e.sourceId}|${e.targetId}`);
