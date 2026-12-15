@@ -2,7 +2,7 @@
 
 # CladeForge — User Manual (English)
 
-**Applies to CladeForge v0.3.1**
+**Applies to CladeForge v0.4.0**
 
 中文版本：[MANUAL_ZH.md](./MANUAL_ZH.md)
 
@@ -56,9 +56,10 @@ The application ships no browser engine of its own, but it renders into the oper
 ### Installation
 
 **Pre-built binaries** — Download from the [Releases page](https://github.com/ZengZichao/CladeForge/releases):
-- v0.2.0: macOS `.dmg` (arm64 and x86_64), Windows `.msi` (x64), Linux `.deb` or AppImage (x86_64).
-- v0.3.1: current patch release; installers are built by the project's release process.
+- v0.4.0: current release; installers are built by the project's release process.
+- v0.3.1: previous patch release; installers are built by the project's release process.
 - v0.3.0: installers are published with the release; build from source below if no installer has been published for your platform.
+- v0.2.0: macOS `.dmg` (arm64 and x86_64), Windows `.msi` (x64), Linux `.deb` or AppImage (x86_64).
 
 **Build from source** — for readers who are comfortable with a terminal; everyday use needs none of
 this. Clone the repository:
@@ -159,7 +160,7 @@ A node's label gets its own placement controls: nine anchor positions plus an au
 
 ### Command Palette (⌘K)
 
-Press ⌘K (macOS) or Ctrl + K (Windows/Linux) at any time to open the command palette; press it again to close it. The current build offers **60 commands** in seven categories — **File, Edit, View, Tree operations, Analysis, Reconciliation, Help** (displayed in that order) — each entry carrying an icon and its keyboard hint.
+Press ⌘K (macOS) or Ctrl + K (Windows/Linux) at any time to open the command palette; press it again to close it. The current build lists **56 commands** in seven categories — **File (19), Edit (5), View (4), Tree operations (13), Analysis (5), Reconciliation (5), Help (5)** — displayed in that order. The count covers every entry the palette lists, including the tree-editing commands that appear greyed out and unavailable in the reconciliation workspace. Each entry carries an icon, and entries with a keyboard shortcut also show its keys.
 
 Type to filter. Every command matches its displayed name, its English alias, and the pinyin spelling of its Chinese name, so `dakai` finds Open project and `baocun` finds Save project. Use ↑/↓ to navigate and Enter to execute.
 
