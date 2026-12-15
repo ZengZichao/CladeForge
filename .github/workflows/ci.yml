@@ -56,6 +56,22 @@ jobs:
       # built here too: a type-check plus unit tests would let a bundle that only
       # breaks in the production build pass CI.
       - run: npm run build
+
+  # The scaling benchmark used to be the last step of `web`, sharing that job's
+  # 20-minute budget. Measured on a 5-vCPU machine the benchmark alone takes
+  # ~13.5 minutes (2 rounds x 2 realizations x 14 tree sizes), so a slower runner
+  # would hit the timeout and turn `web` red for something that is not a defect
+  # (review M10). It gets its own budget here; nothing depends on it.
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
       # The scaling benchmark joins the gate (review PM-88/§10.3): it ran only on
       # a developer's machine, so the "10 000 tips" capacity claim had no
       # automated witness and a perf regression shipped silently. Failures here
@@ -133,6 +149,12 @@ jobs:
           sudo apt-get install -y ${{ matrix.deps }}
       - uses: dtolnay/rust-toolchain@stable
         with:
+          # Pinned to the floor the crate declares (`rust-version = "1.90"` in
+          # src-tauri/Cargo.toml, which is also the highest `rust-version` any
+          # dependency declares). `stable` moving on used to raise the compiler a
+          # release was built with, silently and unpredictably (review L6). A
+          # legitimate MSRV bump now has to be a visible edit here.
+          toolchain: "1.90"
           # The action installs a toolchain WITHOUT clippy unless it is asked for
           # as a component, and `cargo clippy` then fails with "no such command:
           # clippy" — a green job would have silently skipped the lint gate.
