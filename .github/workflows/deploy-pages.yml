@@ -41,7 +41,7 @@ jobs:
       # `npm run build` = tsc --noEmit (type gate) + vite build. TypeScript is
       # part of the deploy gate so a type regression cannot ship to the site.
       - run: npm run build
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
