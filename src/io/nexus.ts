@@ -275,33 +275,38 @@ export function parseNexusTrees(
       stmt.newick.endsWith(';') ? stmt.newick : `${stmt.newick};`,
       label,
       budget,
-      { supportConvention: options.supportConvention },
+      {
+        supportConvention: options.supportConvention,
+        // The statement-level marker was stripped before parsing, so the Newick
+        // layer would otherwise infer "unrooted" from a trifurcate shape and
+        // contradict the file's own [&R].
+        ...(stmt.rooted !== undefined ? { declaredRooted: stmt.rooted } : {}),
+      },
     );
     issues.push(...nwkIssues);
     const project = parsed[0];
     if (!project) return;
 
-    // Record rootedness on the root node's meta. `parseNexusTrees` detects the
-    // marker per TREE statement, and `serializeNexus` writes it back out, so an
-    // `[&U]` import can never be re-exported as a rooted tree.
-    const root = project.nodes[project.rootId];
-    if (stmt.rooted !== undefined) {
-      root.meta = { ...root.meta, rooted: stmt.rooted };
-      if (!stmt.rooted) {
-        issues.push(
-          tr(
-            '文件声明该树为无根树（[&U]）：CladeForge 内部按有根邻接表存储，重新定根/极性请显式指定外群；导出 NEXUS 时将原样保留 [&U] 标记',
-            'The file declares this tree unrooted ([&U]): CladeForge stores an adjacency rooted at its root node, so set an outgroup explicitly before trusting polarity; the [&U] marker is kept on export',
-          ),
-        );
-      }
+    // `parseNewickTrees` already recorded the declared rootedness on the root.
+    // Only the "unrooted loaded into a rooted model" note is NEXUS-specific.
+    if (stmt.rooted === false) {
+      issues.push(
+        tr(
+          '文件声明该树为无根树（[&U]）：CladeForge 内部按有根邻接表存储，重新定根/极性请显式指定外群；导出 NEXUS 时将原样保留 [&U] 标记',
+          'The file declares this tree unrooted ([&U]): CladeForge stores an adjacency rooted at its root node, so set an outgroup explicitly before trusting polarity; the [&U] marker is kept on export',
+        ),
+      );
     }
 
     if (translate.size > 0) {
       for (const id of Object.keys(project.nodes) as NodeId[]) {
         const node = project.nodes[id];
         if (node.childrenIds.length === 0 && translate.has(node.label)) {
-          node.label = translate.get(node.label) as string;
+          // NEXUS treats an unquoted underscore in a taxon name as a blank, the
+          // same rule the inline Newick reader applies. Leaving it literal made
+          // `TRANSLATE 1 Homo_sapiens` disagree with `(Homo_sapiens,…)` in the
+          // same file — and broke joins with tables normalised to spaces.
+          node.label = (translate.get(node.label) as string).replace(/_/g, ' ');
         }
       }
     }
@@ -317,22 +322,42 @@ export function parseNexusTrees(
   }
 
   // A file that carries BOTH trees and a character matrix gets the matrix
-  // attached to the first tree, joined by label — the "trees + traits travel
-  // together" shape of the MrBayes / Mesquite world. A partial join is
+  // attached to EVERY tree, joined by label — the "trees + traits travel
+  // together" shape of the MrBayes / Mesquite world. Attaching it only to the
+  // first tree meant that picking any other tree from the multi-tree dialog
+  // produced a tree with no characters and no explanation. A partial join is
   // reported, never hidden.
   try {
     const matrix = parseNexusMatrix(input);
     issues.push(...matrix.issues, ...matrix.unsupported);
     if (matrix.characters.length > 0) {
-      const target = projects[0];
-      const join = applyMatrixToProject(target, matrix);
-      if (join.matched > 0) {
-        target.characters = [...target.characters, ...matrix.characters];
+      let attached = 0;
+      let firstMatched = 0;
+      let firstUnmatched: string[] = [];
+      projects.forEach((target, i) => {
+        // `applyMatrixToProject` consumes the transient per-label buckets, so
+        // the second tree needs a fresh read of the same blocks.
+        const fresh = i === 0 ? matrix : parseNexusMatrix(input);
+        const join = applyMatrixToProject(target, fresh);
+        if (join.matched === 0) return;
+        target.characters = [...target.characters, ...fresh.characters];
+        if (attached === 0) {
+          firstMatched = join.matched;
+          firstUnmatched = join.unmatchedLabels;
+        }
+        attached += 1;
+      });
+      if (attached > 0) {
         issues.push(
-          tr(
-            `已从 DATA/CHARACTERS 块导入 ${matrix.characters.length} 个性状，${join.matched} 个末端匹配成功${join.unmatchedLabels.length > 0 ? `；${join.unmatchedLabels.length} 个矩阵行未匹配到树上的末端（${join.unmatchedLabels.slice(0, 3).join('、')}）` : ''}`,
-            `Imported ${matrix.characters.length} character${matrix.characters.length === 1 ? '' : 's'} from the DATA/CHARACTERS block; ${join.matched} tip${join.matched === 1 ? '' : 's'} matched${join.unmatchedLabels.length > 0 ? `; ${join.unmatchedLabels.length} matrix row${join.unmatchedLabels.length === 1 ? '' : 's'} matched no tip (${join.unmatchedLabels.slice(0, 3).join(', ')})` : ''}`,
-          ),
+          projects.length === 1
+            ? tr(
+                `已从 DATA/CHARACTERS 块导入 ${matrix.characters.length} 个性状，${firstMatched} 个末端匹配成功${firstUnmatched.length > 0 ? `；${firstUnmatched.length} 个矩阵行未匹配到树上的末端（${firstUnmatched.slice(0, 3).join('、')}）` : ''}`,
+                `Imported ${matrix.characters.length} character${matrix.characters.length === 1 ? '' : 's'} from the DATA/CHARACTERS block; ${firstMatched} tip${firstMatched === 1 ? '' : 's'} matched${firstUnmatched.length > 0 ? `; ${firstUnmatched.length} matrix row${firstUnmatched.length === 1 ? '' : 's'} matched no tip (${firstUnmatched.slice(0, 3).join(', ')})` : ''}`,
+              )
+            : tr(
+                `已从 DATA/CHARACTERS 块导入 ${matrix.characters.length} 个性状，并附加到 ${attached}/${projects.length} 棵树（每棵树按末端名分别匹配）`,
+                `Imported ${matrix.characters.length} character${matrix.characters.length === 1 ? '' : 's'} from the DATA/CHARACTERS block and attached them to ${attached}/${projects.length} tree${projects.length === 1 ? '' : 's'} (each tree matched by tip label)`,
+              ),
         );
       }
     }
@@ -371,17 +396,24 @@ export function parseNexusFile(
   try {
     const m = parseNexusMatrix(input);
     if (m.characters.length > 0 || m.unsupported.length > 0) matrix = m;
+    if (projects.length === 0) {
+      // With no tree to fall back on, the matrix diagnostics ARE the answer:
+      // a DNA-only alignment must say "sequence matrices are not supported",
+      // not "no TREES block". Prepending keeps issues[0] — the text the caller
+      // shows — pointing at the real cause.
+      issues.unshift(...m.unsupported, ...m.issues);
+    }
   } catch (e) {
     // A matrix that fails to read is not "no matrix": swallowing the error (and
     // the issues it had already accumulated) made a malformed DATA block
     // indistinguishable from an absent one. Report the reason and carry on.
     matrix = null;
-    issues.push(
-      tr(
-        `性状矩阵读取失败：${e instanceof Error ? e.message : String(e)}`,
-        `Reading the character matrix failed: ${e instanceof Error ? e.message : String(e)}`,
-      ),
+    const message = tr(
+      `性状矩阵读取失败：${e instanceof Error ? e.message : String(e)}`,
+      `Reading the character matrix failed: ${e instanceof Error ? e.message : String(e)}`,
     );
+    if (projects.length === 0) issues.unshift(message);
+    else issues.push(message);
   }
   if (projects.length === 0 && !matrix) {
     throw new Error(
@@ -874,6 +906,31 @@ function parseMatrixBlock(raw: string, masked: string): MatrixBlock | null {
   const stateLabels = new Map<number, string[]>();
   const charNames = new Map<number, string>();
   {
+    // CHARLABELS <name> [<name> …]; lists the character names in column order.
+    // CladeForge's own continuous export writes explicit index/name pairs
+    // (`1 'body size' 2 'leg length'`), so both shapes are accepted; a numeric
+    // token is only read as an index when the pairs are exactly 1..n.
+    // CHARSTATELABELS below overrides this when a file carries both.
+    {
+      const chl = /(?:^|[^A-Za-z])charlabels\s+([^;]*);/i.exec(masked);
+      if (chl) {
+        const bodyStart = chl.index + chl[0].length - (chl[1].length + 1);
+        const bodyRaw = raw.slice(bodyStart, bodyStart + chl[1].length);
+        const toks = splitOutsideQuotes(bodyRaw, ' ')
+          .map((t) => unquote(t.trim()))
+          .filter(Boolean);
+        const numbered =
+          toks.length > 0 &&
+          toks.length % 2 === 0 &&
+          toks.every((t, i) => (i % 2 === 1 ? true : /^\d+$/.test(t))) &&
+          toks.filter((_, i) => i % 2 === 0).every((t, i) => Number(t) === i + 1);
+        if (numbered) {
+          for (let i = 0; i < toks.length; i += 2) charNames.set(Number(toks[i]), toks[i + 1]);
+        } else {
+          toks.forEach((name, i) => charNames.set(i + 1, name));
+        }
+      }
+    }
     // `(?:^|[^A-Za-z])` keeps CHARSTATELABELS from being read as STATELABELS —
     // a bare `\b`-style match used to fire inside the longer keyword and its
     // body then overwrote the real state labels.
@@ -1093,7 +1150,9 @@ export function parseNexusMatrix(input: string): NexusMatrixResult {
       for (let col = 0; col < columnCount; col += 1) {
         const ch: Character = {
           id: newId(),
-          name: tr(`连续性状 ${col + 1}`, `Continuous ${col + 1}`),
+          name:
+            block.charNames.get(col + 1) ??
+            tr(`连续性状 ${col + 1}`, `Continuous ${col + 1}`),
           type: 'continuous',
           states: [],
           lowColor: '#0090ff',

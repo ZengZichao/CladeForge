@@ -65,6 +65,12 @@ export interface DiscreteSignal {
  * reason.
  */
 export function ciRiApplies(character: Character): boolean {
+  // CI/RI are equal-weights quantities. A cost matrix changes the step price;
+  // the ordered (Wagner) and Dollo models do too, even when the matrix is
+  // implied by the label rather than stored on the character. Their `steps`
+  // would be weighted while `minSteps/maxSteps` remain Fitch counts, which can
+  // even push RI outside [0,1].
+  if (character.model === 'wagner' || character.model === 'dollo') return false;
   return character.type === 'discrete' && !character.costMatrix;
 }
 
@@ -1566,9 +1572,14 @@ export function fritzPurvisD(
   const denom = meanRandom - meanBrownian;
   if (!(Math.abs(denom) > 1e-12)) return null;
   const d = (observedChanges - meanBrownian) / denom;
-  // caper::phylo.d: Pval1 = P(random <= observed), Pval0 = P(BM >= observed).
-  const pValue = shuffleStats.filter((v) => v < observedChanges).length / replicates;
-  const pBrownian = bmStats.filter((v) => v > observedChanges).length / replicates;
+  // Monte-Carlo permutation p-values use the same +1 correction as the other
+  // permutation tests in this repo: (1 + #extreme) / (n + 1). Without it a
+  // strongly clustered trait printed `0.0000`, which reads as p = 0 even though
+  // 500 random permutations cannot resolve anything below 1/501. This differs
+  // from caper's raw proportion by the minimum reportable step, deliberately:
+  // the UI must never present a fabricated exact zero.
+  const pValue = (1 + shuffleStats.filter((v) => v < observedChanges).length) / (replicates + 1);
+  const pBrownian = (1 + bmStats.filter((v) => v > observedChanges).length) / (replicates + 1);
   return {
     d,
     pValue,

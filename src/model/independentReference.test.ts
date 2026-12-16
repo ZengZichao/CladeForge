@@ -787,6 +787,34 @@ type EventKey = 'dup' | 'sigma' | 'transfer';
  * `place`, with its cheapest price. Shared by the exhaustive search and by the
  * re-pricing of the scenario the DP actually traced.
  */
+/**
+ * Independent edge-loss count, mirroring the document convention: a lineage
+ * descending from `from` to `to` drops every sibling branch at each junction
+ * strictly between them; a lateral move also drops the MRCA's unused branches
+ * (m−2, both sides used). This is a local re-implementation on the flat tree,
+ * not a call into the app's `minLossesBetween`.
+ */
+function brutePathLoss(sp: DtlTree['flat'], from: number, to: number): number {
+  if (from === to) return 0;
+  const ancestors = new Set<number>();
+  for (let cur = from; cur >= 0; cur = sp.parent[cur]) ancestors.add(cur);
+  let lca = to;
+  while (lca >= 0 && !ancestors.has(lca)) lca = sp.parent[lca];
+  if (lca < 0 || lca === to) return Number.POSITIVE_INFINITY; // disconnected / upward
+  const descent = (a: number, b: number): number => {
+    let total = 0;
+    for (let cur = b; cur >= 0; ) {
+      const p = sp.parent[cur];
+      if (p < 0 || p === a) break;
+      total += Math.max(0, sp.kids[p].length - 1);
+      cur = p;
+    }
+    return total;
+  };
+  if (lca === from) return descent(from, to);
+  return descent(lca, from) + descent(lca, to) + Math.max(0, sp.kids[lca].length - 2);
+}
+
 function feasibleEvents(
   species: DtlTree,
   gene: DtlTree,
@@ -898,6 +926,16 @@ function bruteDtl(species: DtlTree, gene: DtlTree, costs: ReconCosts, rootFee = 
     for (const g of order) {
       if (place[g] < 0) continue; // absent: its fate was priced by its parent
       if (gene.flat.isTip[g]) continue; // tips carry no event of their own
+      const s = place[g];
+      // Every gene edge pays the empty branches it skips, exactly as the
+      // applied document does. Add them independently of the event choice.
+      for (const c of gene.flat.kids[g]) {
+        if (place[c] < 0) continue;
+        const lost = brutePathLoss(species.flat, s, place[c]);
+        if (!Number.isFinite(lost)) return;
+        cost += lost * costs.loss;
+        losses += lost;
+      }
       const options = feasibleEvents(species, gene, costs, place, g);
       if (options.size === 0) return; // infeasible structure
       let pick: { key: EventKey; cost: number; losses: number } | null = null;
@@ -990,6 +1028,17 @@ function priceTracedScenario(
       return;
     }
     const options = feasibleEvents(species, gene, costs, place, g);
+    // Edge losses are independent of the declared event class; price them too.
+    for (const c of gene.flat.kids[g]) {
+      if (place[c] < 0) continue;
+      const lost = brutePathLoss(species.flat, place[g], place[c]);
+      if (!Number.isFinite(lost)) {
+        infeasible.push(`${gene.flat.label[g]}:upward-child`);
+        return;
+      }
+      cost += lost * costs.loss;
+      losses += lost;
+    }
     const declared = eventKey[events[id] ?? ''] ?? null;
     if (declared === null || !options.has(declared)) {
       infeasible.push(`${gene.flat.label[g]}:${events[id] ?? 'none'}`);
@@ -2141,15 +2190,15 @@ describe('DTL reconciliation vs exhaustive placement enumeration', () => {
     expect(fee.dp.error).toBeUndefined();
     const feeScenario = fee.dp.scenario as NonNullable<typeof fee.dp.scenario>;
     const feeBrute = fee.brute as BruteDtl;
-    expect(feeBrute.cost).toBe(1);
-    expect(feeScenario.cost).toBe(1); // the fee'd free root (5) loses to the fixed root (1)
+    expect(feeBrute.cost).toBe(3);
+    expect(feeScenario.cost).toBe(3); // the fee'd free root (5) loses to the fixed root (3)
     expect(feeScenario.freeRoot).toBe(false);
     record(
       'dtl',
       'fixed:root-fee',
       'dp-minus-enumeration',
       feeScenario.cost - feeBrute.cost,
-      'rootTransferCost=5: solver and fee-aware enumeration both report 1 for the same pair of trees',
+      'rootTransferCost=5: solver and fee-aware enumeration both report 3 for the same pair of trees (1 duplication + 2 empty descendant branches)',
     );
 
     // (2) A loss can no longer buy off a lineage ancestral to sampled genes:
@@ -2168,7 +2217,7 @@ describe('DTL reconciliation vs exhaustive placement enumeration', () => {
     expect(traced.dp.error).toBeUndefined();
     const scenario = traced.dp.scenario as NonNullable<typeof traced.dp.scenario>;
     const bf = traced.brute as BruteDtl;
-    expect(scenario.cost).toBe(bf.cost); // both price the duplication: 3
+    expect(scenario.cost).toBe(bf.cost); // both price the duplication: 3 (all edges coalesce at X)
     expect(scenario.cost).toBe(3);
     // Sampled-leaf coverage: EVERY gene node carries a placement.
     const placed = new Set(Object.keys(scenario.placements));

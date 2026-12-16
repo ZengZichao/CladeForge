@@ -1,0 +1,67 @@
+# Dependency updates.
+#
+# Why this file exists: `.github/CODEOWNERS` listed `.github/dependabot.yml` as a
+# reviewed path, `SECURITY.md` described the update policy ("regular version
+# updates ignore major versions; security updates can cross one") and CI relies
+# on `cargo audit` for advisories — but no configuration existed, so no version
+# update was ever opened (review M8). Version updates MUST live in this file;
+# Dependabot alerts and security updates are a repository setting and work
+# without it.
+#
+# The three ecosystems here are the three that can break a build or a shipped
+# binary: npm (the frontend bundle), cargo (the desktop shell — the part that
+# carries the path allow-list) and the Actions used by the release pipeline.
+
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    versioning-strategy: increase
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      frontend-dev:
+        patterns:
+          - "eslint*"
+          - "@eslint/*"
+          - "typescript-eslint"
+          - "vitest"
+          - "@vitest/*"
+          - "vite*"
+          - "@vitejs/*"
+    ignore:
+      # SECURITY.md states the policy: regular updates do not jump a major.
+      # Security updates still can — Dependabot ignores `ignore` for those.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: cargo
+    directory: "/src-tauri"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(ci)"

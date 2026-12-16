@@ -41,6 +41,7 @@ import type { LayoutResult } from '../layout/autoLayout';
 import type { NodeId, Project, ReconViewOptions } from '../model/types';
 import { useStore } from '../model/store';
 import { isImeComposing } from '../ui/imeGuard';
+import { useWheel } from './usePanZoom';
 import { elbowPath, curvedBranchPath } from './paths';
 import { PR_TUBE_FILL, prFamilyVar } from './phyloTheme';
 import { estimateLabelWidth, type Box } from './labelBounds';
@@ -202,6 +203,10 @@ export function fitTransformFor(
   h: number,
 ): PaneTransform {
   const pad = 24;
+  // A pane can be measured as 0 px wide (a very narrow canvas, or two panels
+  // widened past the window). The old formula then returned the minimum scale
+  // plus a nonsense offset, so the tree vanished; keep the identity instead.
+  if (!(w > pad * 2) || !(h > pad * 2)) return { tx: 0, ty: 0, scale: 1 };
   const bw = Math.max(1, bounds.maxX - bounds.minX);
   const bh = Math.max(1, bounds.maxY - bounds.minY);
   const scale = Math.min((w - pad * 2) / bw, (h - pad * 2) / bh);
@@ -730,7 +735,7 @@ export const ReconPane = memo(function ReconPane({
   );
 
   const onWheel = useCallback(
-    (e: React.WheelEvent) => {
+    (e: WheelEvent) => {
       e.preventDefault();
       const el = svgBoxRef.current;
       if (!el) return;
@@ -768,6 +773,10 @@ export const ReconPane = memo(function ReconPane({
     },
     [scheduleCommit, finishGesture],
   );
+  // React registers `onWheel` as a PASSIVE listener, so the preventDefault above
+  // was a no-op and the pane wheel also scrolled/zoomed the page. The main canvas
+  // already attaches its own non-passive listener; the panes now share it.
+  useWheel(svgBoxRef, onWheel);
 
   const bgDown = (e: React.PointerEvent) => {
     if ((e.target as Element | null)?.closest('[data-node-id]')) return;
@@ -921,7 +930,6 @@ export const ReconPane = memo(function ReconPane({
       <div
         className="recon-pane-svg"
         ref={svgBoxRef}
-        onWheel={onWheel}
         onPointerDown={bgDown}
         onPointerMove={bgMove}
         onPointerUp={bgUp}

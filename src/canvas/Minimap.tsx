@@ -4,11 +4,12 @@
 // Rendered as an overlay inside the canvas wrapper (it needs the live layout,
 // view transform and viewport size).
 
-import { memo, useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useStore } from '../model/store';
 import { getLiveView } from './liveView';
 import type { LayoutResult } from '../layout/autoLayout';
 import type { Point, TreeNode, ViewTransform } from '../model/types';
+import { S } from '../ui/strings';
 
 const M = 10;
 const PAD = 4; // CSS padding inside the card
@@ -112,23 +113,71 @@ export const Minimap = memo(function Minimap({
     });
   };
 
-  const onDown = (e: ReactMouseEvent<SVGSVGElement>) => {
+  const endDrag = () => {
+    const cleanup = dragCleanup.current;
+    dragCleanup.current = null;
+    cleanup?.();
+  };
+
+  const onDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     e.stopPropagation();
+    // Pointer capture keeps a drag alive when the cursor leaves the tiny card;
+    // pointercancel/lostpointercapture end it on a system gesture instead of
+    // leaving the window listeners behind (they used to outlive the gesture).
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* the pointer is already gone */
+    }
     const rect = e.currentTarget.getBoundingClientRect();
     navTo(e.clientX, e.clientY, rect);
-    const move = (ev: MouseEvent) => navTo(ev.clientX, ev.clientY, rect);
-    const up = () => {
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mouseup', up);
+    const move = (ev: PointerEvent) => navTo(ev.clientX, ev.clientY, rect);
+    const finish = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      window.removeEventListener('blur', finish);
       dragCleanup.current = null;
     };
-    dragCleanup.current = up;
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
+    dragCleanup.current = finish;
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+    window.addEventListener('blur', finish);
+  };
+
+  // Keyboard panning: the minimap is the mouse-only navigation surface, so a
+  // keyboard user had no way to move the view at all. Arrows shift by 10% of a
+  // viewport (40% with Shift); stopPropagation keeps the canvas arrow-nudge
+  // (which moves the selected NODE) out of it.
+  const onKeyDown = (e: KeyboardEvent<SVGSVGElement>) => {
+    if (!hasView || !e.key.startsWith('Arrow')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const step = e.shiftKey ? 0.4 : 0.1;
+    const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+    setView({
+      scale: view.scale,
+      tx: view.tx - dx * size.w,
+      ty: view.ty - dy * size.h,
+    });
   };
 
   return (
-    <svg className="minimap" width={W} height={H} onMouseDown={onDown}>
+    <svg
+      className="minimap"
+      width={W}
+      height={H}
+      role="application"
+      tabIndex={0}
+      aria-label={S.canvasControls.minimapAria}
+      onPointerDown={onDown}
+      onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
+      onKeyDown={onKeyDown}
+    >
+      <title>{S.canvasControls.minimapHint}</title>
       <rect className="minimap-bg" x={PAD} y={PAD} width={W - 2 * PAD} height={H - 2 * PAD} rx={0} />
       {drawnSegs.map((s, i) => (
         <line key={i} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} className="minimap-branch" />

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Shared-mime-info definition for the tree formats the bundle claims.
+
+  Why this file exists: Tauri writes the association's `mimeType` as `MimeType=`
+  in the .desktop file, but a Linux desktop only routes a file to that entry when
+  the file's MIME type is known to the shared-mime-info database. The tree
+  association declared six extensions and NO mimeType, so deb/rpm installs ended
+  up with a .desktop file that claimed nothing and double-clicking a .nwk did not
+  reach CladeForge (review M5). The globs below are what map those extensions to
+  `application/x-newick`; `bundle.linux.{deb,rpm}.files` installs this file into
+  /usr/share/mime/packages, which dpkg/rpm update automatically.
+-->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-newick">
+    <comment>Phylogenetic tree (Newick or NEXUS)</comment>
+    <icon name="application-x-newick"/>
+    <glob pattern="*.nwk"/>
+    <glob pattern="*.newick"/>
+    <glob pattern="*.tree"/>
+    <glob pattern="*.tre"/>
+    <glob pattern="*.nex"/>
+    <glob pattern="*.nexus"/>
+    <magic priority="40">
+      <match value="(" type="string" offset="0:64"/>
+    </magic>
+  </mime-type>
+</mime-info>

@@ -5,7 +5,6 @@
 **An Interactive Phylogenetic Tree Editor for Evolutionary Scenario Construction and Hypothesis Generation**
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23053393.svg)](https://doi.org/10.5281/zenodo.23053393)
-[![CI](https://github.com/ZengZichao/CladeForge/actions/workflows/ci.yml/badge.svg)](https://github.com/ZengZichao/CladeForge/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![ORCID](https://img.shields.io/badge/ORCID-0000--0001--6553--970X-a6ce39?logo=orcid&logoColor=white)](https://orcid.org/0000-0001-6553-970X)
 
@@ -17,7 +16,8 @@
 
 CladeForge is a local-first, cross-platform desktop application for building, annotating, and exporting phylogenetic trees with an integrated evolutionary semantic layer. It reframes the phylogenetic tree as a "hypothesis scaffold"—a canvas for constructing, comparing, and refining evolutionary scenarios.
 
-Built on **Tauri v2 + React 18 + TypeScript + Vite** with a Rust backend.
+Everything runs on your own machine: the application sends nothing over the network and keeps your
+project files where you put them. There is no server component and no account to create.
 
 ## Features
 
@@ -26,10 +26,10 @@ Built on **Tauri v2 + React 18 + TypeScript + Vite** with a Rust backend.
 - **Character/state system** — Discrete and continuous characters with colour-blind-friendly palettes; Sankoff cost (step) matrices for asymmetric evolutionary costs.
 - **Evolutionary events** — 27 built-in event types across nine groups (26 predefined + 1 custom): Speciation (4), Extinction (2), Evolutionary innovations (3), Gene flow (2), Biogeography (3), Microbial (9), Gene family evolution (2), Deep time (1), General (1). Each type has a unique two-letter code; the palette may reuse colours. Events link into causal chains.
 - **Hypothesis layers** — Manage multiple competing hypotheses on a shared topology; tip states shared, internal-node hypotheses diverge.
-- **Inference assistant (advisory)** — Sankoff parsimony suggestions, Mk-model probabilistic ASR (log-space numerically stable), consistency checks, character-correlation hints (Jaccard co-change).
+- **Inference assistant (advisory)** — Sankoff parsimony suggestions, Mk-model probabilistic ancestral-state reconstruction (numerically stable even on large trees), consistency checks, character-correlation hints (Jaccard co-change).
 - **DTL reconciliation** — Gene-tree/species-tree analysis with a dynamic-programming solver, manual refinement, validation, and two canvas layouts: the side-by-side view and the embedded view (thick species tubes with the gene lineages nested inside, Alt + click path building, and embedded-figure SVG export).
 - **Time calibration** — Fossil calibration points, geological era bands, and environmental event overlays.
-- **Import/Export** — Newick and NEXUS import (NEXUS reads `TREES` **and** `DATA`/`CHARACTERS`/`ASSUMPTIONS` blocks; Newick keeps bracket comments verbatim and interprets `&support`, `&R/&U`, BEAST `height`/`height_95%_HPD`/`posterior` and NHX tags — other comment text is preserved as text, not interpreted); CSV/TSV character-matrix and annotation tables in, matrix/annotation/template CSVs out; NeXML import/export (tree + characters + cladeforge: annotations); project files in `.cladeforge.json` (schema documented in `docs/FORMAT.md`); image export to SVG/PNG/PDF with an export-settings dialog (DPI control, opt-in support values, scale bar, legend toggle, persisted settings and named presets) and auto-generated legends; hypothesis JSON + Markdown narrative + a self-contained R analysis script.
+- **Import/Export** — Newick and NEXUS import (NEXUS reads `TREES` **and** `DATA`/`CHARACTERS`/`ASSUMPTIONS` blocks; Newick keeps bracket comments verbatim and interprets `&support`, `&R/&U`, BEAST `height`/`height_95%_HPD`/`posterior` and NHX tags — other comment text is preserved as text, not interpreted); CSV/TSV character-matrix and annotation tables in, matrix/annotation/template CSVs out; NeXML import/export (tree + characters + cladeforge: annotations); project files in `.cladeforge.json` (format described in `docs/FORMAT.md`); image export to SVG/PNG/PDF with an export-settings dialog (DPI control, opt-in support values, scale bar, legend toggle, persisted settings and named presets) and auto-generated legends; hypothesis JSON + Markdown narrative + a self-contained R analysis script.
 - **Editing & provenance** — global find & replace across tabs with a preview; document rename plus author/description/source metadata; a jumpable undo-history panel; an always-available sample library; a tree-distance comparison table; a central operation log.
 
 **Scope statement.** CladeForge is a hypothesis-editing and argumentation
@@ -38,7 +38,7 @@ models, or search topologies; every inference it shows is conditional on the
 single, user-edited topology in the document. The Mk reconstruction fits a
 one-dimensional rate by maximum likelihood but implements only the
 equal-rates (ER) sub-model.
-- **Undo/redo** with structural sharing via Immer; bilingual UI (English / Chinese).
+- **Undo/redo** (100 steps by default); bilingual UI (English / Chinese).
 
 ## System Requirements
 
@@ -61,23 +61,25 @@ than promised for all of them. Check the [Releases page](https://github.com/Zeng
 for what a given tag carries.
 
 - **v0.4.0** — current revision. It connects the DTL solver to the reconciliation workspace,
-  brings the R export onto the application's own semantics (forbidden transitions, polymorphic
-  tips, tie-breaking, Dollo, retained rates), replaces the Fritz–Purvis D Brownian null with a
-  simulation on the tree, fixes the joint ASR max-product pass and the Dollo gain constraint, and
-  adds Mk rate-profile diagnostics. Artifacts are produced by `.github/workflows/release.yml`.
-- **v0.3.1** — previous patch release: repairs confirmed interaction defects and hardens save/tab
-  state, rerooting invariants, NeXML namespace handling and responsive layout. Archived at
+  brings the exported R script into agreement with the results shown in the application (forbidden
+  transitions, polymorphic tips, tie-breaking, Dollo, retained rates), replaces the Fritz–Purvis D
+  Brownian null with a simulation on the tree, fixes the max-product pass of the joint ancestral-state
+  reconstruction and the Dollo gain constraint, and adds Mk rate-profile diagnostics. Installers are
+  built by the project's release process.
+- **v0.3.1** — previous patch release: repairs confirmed interaction defects and strengthens save
+  and tab state, the topology produced by rerooting, NeXML file compatibility, responsive layout
+  and Markdown rendering. Archived at
   [10.5281/zenodo.24509529](https://doi.org/10.5281/zenodo.24509529).
-- **v0.3.0** — tagged release line, published with artifacts from
-  `.github/workflows/release.yml` (see the [Releases page](https://github.com/ZengZichao/CladeForge/releases/tag/v0.3.0)).
+- **v0.3.0** — tagged release line, published with installers built by the project's release
+  process (see the [Releases page](https://github.com/ZengZichao/CladeForge/releases/tag/v0.3.0)).
 - **v0.2.0** — release page assets: `.dmg` for macOS on both Apple Silicon and Intel, `.msi`
   for Windows x64, and `.deb` plus an AppImage for Linux x86_64 (macOS bundle 12.8 MiB;
   installer 4.8 MiB; Windows/Linux sizes not measured). This version repairs the
   window-drag regions, rebuilds all sample projects around strictly binary fictional taxa
   named `Taxon_*`, and adds per-event marker customisation (shape / size / colour / inner text).
 - **v0.1.0** — one artifact only: `CladeForge_0.1.0_aarch64.dmg` (macOS, Apple Silicon).
-  No Intel, Windows or Linux build was produced for this version, and it was built by hand
-  rather than by `.github/workflows/release.yml`.
+  No Intel, Windows or Linux build was produced for this version, and it was packaged by hand
+  rather than by the project's release process.
 
 These artifacts are **unsigned**. macOS Gatekeeper will refuse to open them on first launch;
 see the note below.
@@ -98,21 +100,23 @@ xattr -d com.apple.quarantine CladeForge.app   # after copying it out of the dmg
 
 ### Build from source
 
+For readers who are comfortable with a terminal. Running the application needs none of this — the
+packaged builds above are self-contained.
+
 ```bash
 git clone https://github.com/ZengZichao/CladeForge.git
 cd CladeForge
 npm install
-npm run dev            # web dev server (no Rust needed)
-npm run tauri dev      # desktop dev build (requires Rust)
-npm run build          # type-check + build the web frontend
-npm run typecheck      # TypeScript strict check
-npm test               # run the Vitest suite
-npm run tauri build    # build the packaged .app / installer
+npm run dev            # open the interface in a browser (no Rust needed)
+npm run tauri dev      # run the desktop version while developing
+npm run build          # build the browser version
+npm run typecheck      # check the source code for type errors
+npm test               # run the automated test suite
+npm run tauri build    # produce the packaged .app / installer
 ```
 
-**Prerequisites for source build:** Node.js ≥ 20.19, Rust toolchain ≥ 1.90, npm. The Node floor is
-`>=20.19` in `package.json` and is the same version CI builds with — see the note in
-`ci.yml` on why it is 20 rather than a newer major.
+**Prerequisites for source build:** Node.js ≥ 20.19, Rust ≥ 1.90, npm. The Node.js minimum in
+`package.json` (`>=20.19`) is the same version the official builds use.
 
 ## Quick Start
 
@@ -124,7 +128,7 @@ npm run tauri build    # build the packaged .app / installer
 
 ## Project File Format
 
-CladeForge projects are stored as JSON (`.cladeforge.json`), schema version `0.2.0`.
+CladeForge projects are stored as JSON (`.cladeforge.json`), file-format version `0.2.0`.
 
 ## Documentation
 

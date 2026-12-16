@@ -121,6 +121,18 @@ static APPROVED_ROOTS: OnceLock<Mutex<BTreeSet<PathBuf>>> = OnceLock::new();
 
 /// Where the persisted approvals live, or None when the OS gives no config dir.
 fn approved_roots_file() -> Option<PathBuf> {
+    // Tests must never read or write the per-user approval record. `cargo test`
+    // used to append this machine's real `approved-roots.txt`, so a test run
+    // mutated the installed app's path allow-list and left a line behind for a
+    // fixture directory it then deleted (review M2). Redirecting the file under
+    // the temp dir keeps the production path — and the policy it feeds —
+    // untouched by the suite.
+    if cfg!(test) {
+        return Some(std::env::temp_dir().join(format!(
+            "cladeforge-approved-roots-test-{}.txt",
+            std::process::id()
+        )));
+    }
     if let Ok(dir) = std::env::var("XDG_CONFIG_HOME") {
         if !dir.trim().is_empty() {
             return Some(PathBuf::from(dir).join("app.cladeforge.desktop").join("approved-roots.txt"));
@@ -169,7 +181,11 @@ fn persist_approved_roots(guard: &BTreeSet<PathBuf>) {
         let _ = std::fs::create_dir_all(parent);
     }
     let mut body = String::from("# CladeForge dialog-approved working folders (one canonical path per line)\n");
-    for root in guard {
+    // Prune entries whose folder is gone before rewriting the file: `load`
+    // already ignores them, but leaving them behind made the record grow without
+    // bound (every deleted project folder stayed in it forever) and made the file
+    // misleading to anyone auditing it by hand (review M2).
+    for root in guard.iter().filter(|root| root.is_dir()) {
         body.push_str(&root.to_string_lossy());
         body.push('\n');
     }
@@ -240,12 +256,23 @@ fn widening_is_safe(dir: &Path) -> bool {
             return false;
         }
         if let Ok(relative) = canonical.strip_prefix(&home) {
-            let hidden_direct_child = relative.components().count() == 1
-                && relative
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with('.'));
-            if hidden_direct_child {
+            // The FIRST component below the home decides, not only a direct child.
+            // Two holes came from the old `components().count() == 1` test: a path
+            // one level deeper (`~/.ssh/keys`, `~/.aws/credentials`) was memorable
+            // because its parent was not the direct child, and `~/Library` /
+            // `%USERPROFILE%\AppData` are not dotted at all yet hold the keychain,
+            // browser profiles and application credentials — the very folders
+            // `static_roots` refuses to whitelist (review M1).
+            let first = relative
+                .components()
+                .next()
+                .and_then(|component| component.as_os_str().to_str());
+            if first.is_some_and(|name| {
+                name.starts_with('.')
+                    || PROTECTED_HOME_DIRS
+                        .iter()
+                        .any(|protected| name.eq_ignore_ascii_case(protected))
+            }) {
                 return false;
             }
         }
@@ -253,12 +280,82 @@ fn widening_is_safe(dir: &Path) -> bool {
     true
 }
 
+/// Home sub-trees that are never remembered as an approved working folder, even
+/// when a person picked a file inside one: they hold the keychain, mail, browser
+/// profiles and application credentials. Dotted names (`~/.ssh`, `~/.aws`,
+/// `~/.config`, `~/.local`) are refused separately and need no entry here.
+const PROTECTED_HOME_DIRS: [&str; 4] = ["Library", "AppData", "Local Settings", "Application Data"];
+
 /// Every root the policy accepts at this moment: the fixed document folders, the
 /// temporary folder, and whatever a dialog approved earlier in this run.
 fn allowed_roots() -> Vec<PathBuf> {
     let mut roots = static_roots();
     roots.extend(approved_roots());
     roots
+}
+
+/// Exact files the operating system handed this process: a double-clicked
+/// document from `argv`, or a path forwarded by the single-instance plugin.
+///
+/// `static_roots` deliberately covers only Documents/Desktop/Downloads/temp, so a
+/// document the user opened by double-clicking inside `~/research` (or on a
+/// mounted volume) was refused by the allow-list even though the OS — not a
+/// script — supplied the path: the file association could only ever work after
+/// the same folder had been approved once through the dialog (review H2). Those
+/// exact files, and nothing else, are admitted here.
+///
+/// The set is filled ONLY from `document_paths_from_args`, which already drops
+/// flags, missing paths, directories and every extension the bundle does not
+/// claim, and from the single-instance callback that runs the same filter. A
+/// path whose home-relative prefix is dotted or one of [`PROTECTED_HOME_DIRS`]
+/// is never registered, so `~/.ssh/anything.nwk` cannot be smuggled in through a
+/// launcher argument.
+static OS_DELIVERED_FILES: OnceLock<Mutex<BTreeSet<PathBuf>>> = OnceLock::new();
+
+fn os_delivered_slot() -> &'static Mutex<BTreeSet<PathBuf>> {
+    OS_DELIVERED_FILES.get_or_init(|| Mutex::new(BTreeSet::new()))
+}
+
+/// True when `path` sits under a dotted or protected folder inside the home
+/// directory — the locations [`widening_is_safe`] refuses as a widened root.
+fn is_sensitive_home_path(path: &Path) -> bool {
+    for home in home_dirs() {
+        if let Ok(relative) = path.strip_prefix(&home) {
+            let first = relative
+                .components()
+                .next()
+                .and_then(|component| component.as_os_str().to_str());
+            return first.is_some_and(|name| {
+                name.starts_with('.')
+                    || PROTECTED_HOME_DIRS
+                        .iter()
+                        .any(|protected| name.eq_ignore_ascii_case(protected))
+            });
+        }
+    }
+    false
+}
+
+/// Admit one OS-supplied document path for this process.
+fn remember_os_delivered_file(raw: &str) {
+    let Ok(canonical) = Path::new(raw).canonicalize() else {
+        return;
+    };
+    if !canonical.is_file() || is_sensitive_home_path(&canonical) {
+        return;
+    }
+    let mut guard = os_delivered_slot()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    guard.insert(canonical);
+}
+
+/// True when `resolved` is one of the documents the OS handed us at launch.
+fn is_os_delivered_file(resolved: &Path) -> bool {
+    let guard = os_delivered_slot()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    guard.contains(resolved)
 }
 
 /// The rejection text, generated from the roots themselves.
@@ -379,6 +476,11 @@ fn validate_path_scoped(
     if roots.iter().any(|root| resolved.starts_with(root)) {
         return Ok(resolved);
     }
+    // A document the OS handed us (double-click / "open with" / second launch).
+    // Checked before the dialog scope because there is no dialog in that flow.
+    if is_os_delivered_file(&resolved) {
+        return Ok(resolved);
+    }
     if dialog_scope.is_some_and(|scope| scope.is_allowed(&resolved)) {
         if let Some(parent) = resolved.parent() {
             remember_approved_root(parent);
@@ -448,9 +550,19 @@ fn read_text_file(
 #[tauri::command]
 fn stat_file_mtime(window: tauri::Window, path: String) -> Result<Option<u128>, String> {
     let target = validate_path_scoped(&path, false, window.try_fs_scope().as_ref())?;
-    Ok(std::fs::metadata(&target)
+    let meta = match std::fs::metadata(&target) {
+        Ok(meta) => meta,
+        // A missing file is a real answer — there is nothing on disk to compare
+        // against. Every OTHER failure (permissions, an unmounted volume, an I/O
+        // error) must not be reported as "unknown", because the frontend treats
+        // `null` as "no mtime recorded, skip the check" and the external-edit
+        // guard would then silently stop protecting the file (review L4).
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("Cannot stat {}: {e}", describe(&target))),
+    };
+    Ok(meta
+        .modified()
         .ok()
-        .and_then(|m| m.modified().ok())
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_millis()))
 }
@@ -494,6 +606,16 @@ fn write_text_file(
     path: String,
     contents: String,
 ) -> Result<Vec<String>, String> {
+    // The text path had no ceiling at all while the binary path had one, so a
+    // compromised webview (or a runaway serializer) could fill the disk through
+    // the command documented for project files (review L2).
+    if contents.len() > MAX_WRITE_BYTES {
+        return Err(format!(
+            "Refusing to write {} MB of text (limit {} MB)",
+            contents.len() / (1024 * 1024),
+            MAX_WRITE_BYTES / (1024 * 1024)
+        ));
+    }
     let target = validate_path_scoped(&path, true, window.try_fs_scope().as_ref())?;
     atomic_write(&target, contents.as_bytes())
 }
@@ -545,6 +667,16 @@ fn write_binary_file(
 /// window shut — so an early close falls through and the window closes.
 static WEBVIEW_READY: AtomicBool = AtomicBool::new(false);
 
+/// True while a close request is parked waiting for the webview's answer.
+///
+/// Used only to make the SECOND close attempt fall through (see the window-event
+/// handler): without it, a renderer that never answers held the window shut with
+/// no way out but a process kill.
+static CLOSE_REQUEST_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// How long a parked close request keeps the guard armed before it expires.
+const CLOSE_PROMPT_GRACE: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// File paths this process was launched with, awaiting the webview. Consumed
 /// once by `take_launch_paths`; later launches arrive as events instead.
 static PENDING_LAUNCH_PATHS: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
@@ -589,6 +721,9 @@ fn notify_webview_ready() {
 /// The webview confirmed the close (or there was nothing to confirm).
 #[tauri::command]
 fn confirm_close_window(window: tauri::Window) {
+    // The decision arrived, so a later close request (or another window) starts
+    // from a clean slate rather than inheriting "pending".
+    CLOSE_REQUEST_PENDING.store(false, Ordering::SeqCst);
     // `destroy` bypasses CloseRequested (which this shell now intercepts), so
     // this is the one-way exit the confirmed dialog stands for.
     let _ = window.destroy();
@@ -852,18 +987,25 @@ fn sync_dir(_dir: &Path) -> std::io::Result<()> {
 /// Give the temporary file the mode the destination is supposed to have.
 ///
 /// The temp file is created 0600 so a half-written export can never be read, but
-/// `rename` moves that inode into place, so without this every re-save would
-/// silently tighten the user's existing files to owner-only — a figure copied to a
-/// shared volume or served from a lab folder would stop opening for anybody else.
-/// An existing regular file keeps its mode; anything else (new file, or a
-/// destination that is not a file we should be copying modes from) gets the usual
-/// 0644.
+/// `rename` moves that inode into place, so without copying the destination's
+/// mode every re-save would silently tighten the user's existing files to
+/// owner-only — a figure copied to a shared volume or served from a lab folder
+/// would stop opening for anybody else.
+///
+/// An existing regular file keeps its mode. A NEW file keeps 0600 instead of
+/// being forced to 0644: an explicit 0644 is applied after `mkdir`/`open` and
+/// therefore bypasses the caller's umask, so a user running with `umask 077`
+/// still exported a world-readable project or figure into a shared directory
+/// (review L3). `std` exposes no way to read the umask, and 0600 has no group or
+/// other bits to mask, so it is the umask-independent answer; a user who wants
+/// group access sets it on the file afterwards, exactly as for any other
+/// owner-only document.
 #[cfg(unix)]
 fn finalise_mode(file: &std::fs::File, dest: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mode = match std::fs::metadata(dest) {
         Ok(meta) if meta.is_file() => meta.permissions().mode() & 0o7777,
-        _ => 0o644,
+        _ => 0o600,
     };
     file.set_permissions(std::fs::Permissions::from_mode(mode))
 }
@@ -948,7 +1090,23 @@ pub fn run() {
     // File paths the OS passed on the command line (double-click on an
     // associated file). Parked for the webview to consume via
     // `take_launch_paths` once its listeners are registered.
-    let launch_paths = document_paths_from_args(std::env::args().skip(1));
+    //
+    // `args_os`, not `args`: `args()` panics on the first argument that is not
+    // valid Unicode, which is legal on Linux, and the panic lands before the
+    // builder runs — the app would exit with no window and no message (review
+    // L1). A path that is not valid Unicode could not be opened anyway, so
+    // dropping it is the honest outcome.
+    let launch_paths = document_paths_from_args(
+        std::env::args_os()
+            .skip(1)
+            .filter_map(|arg| arg.into_string().ok()),
+    );
+    // A document the OS handed us never went through a native dialog, so nothing
+    // else would have recorded it: admit it to the allow-list before the webview
+    // asks to read it (review H2).
+    for path in &launch_paths {
+        remember_os_delivered_file(path);
+    }
     if !launch_paths.is_empty() {
         if let Ok(mut pending) = launch_paths_slot().lock() {
             pending.extend(launch_paths);
@@ -963,6 +1121,9 @@ pub fn run() {
         // plugin requires.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             for path in document_paths_from_args(argv) {
+                // Same reason as the startup path above: the forwarded document
+                // must be readable before the event reaches the webview (H2).
+                remember_os_delivered_file(&path);
                 let _ = app.emit("cladeforge:open-path", path);
             }
             if let Some(window) = app.get_webview_window("main") {
@@ -990,8 +1151,25 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if WEBVIEW_READY.load(Ordering::SeqCst) {
+                    // A second close attempt within the grace window is the user
+                    // saying "yes, close it": the first attempt produced no
+                    // visible prompt (a wedged renderer, a throwing listener), so
+                    // holding it again would leave the window unclosable and force
+                    // a kill, which is the one outcome this guard must never
+                    // cause (review M3). Falling through closes the window the
+                    // same way a plain × does.
+                    if CLOSE_REQUEST_PENDING.swap(true, Ordering::SeqCst) {
+                        return;
+                    }
                     api.prevent_close();
                     let _ = window.emit("cladeforge:close-requested", window.label().to_string());
+                    // The flag must not stay set forever: after the grace window a
+                    // fresh close request asks again, so one unanswered prompt does
+                    // not permanently disable the unsaved-changes guard.
+                    std::thread::spawn(|| {
+                        std::thread::sleep(CLOSE_PROMPT_GRACE);
+                        CLOSE_REQUEST_PENDING.store(false, Ordering::SeqCst);
+                    });
                 }
             }
         })
@@ -1214,11 +1392,102 @@ mod tests {
                 !widening_is_safe(&home.join(".ssh")),
                 "a hidden folder directly inside $HOME must not widen to the session"
             );
+            // The old rule only looked at DIRECT children of the home, so a path
+            // one level deeper slipped through and `~/Library` (keychain, browser
+            // profiles) was not dotted at all (review M1).
+            assert!(
+                !widening_is_safe(&home.join(".ssh").join("keys")),
+                "a path below a hidden folder must not widen either"
+            );
+            for protected in ["Library", "AppData"] {
+                assert!(
+                    !widening_is_safe(&home.join(protected)),
+                    "{protected} holds credentials and browser profiles, so it must never be approved"
+                );
+                assert!(
+                    !widening_is_safe(&home.join(protected).join("sub")),
+                    "{protected}/sub must not be memorable either"
+                );
+            }
             assert!(
                 widening_is_safe(&home.join("Documents").join("paper")),
                 "an ordinary nested folder should be memorable"
             );
         }
+    }
+
+    /// The OS hands us a document path when a person double-clicks an associated
+    /// file. That path never passes through a dialog, so before the fix the read
+    /// was refused by the allow-list and the file association only worked inside
+    /// Documents/Desktop/Downloads/temp (review H2).
+    #[test]
+    fn an_os_delivered_document_is_readable_and_nothing_else_is() {
+        let _guard = REGISTRY_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(home) = home_dirs().first().cloned() else {
+            return;
+        };
+        let dir = home.join(format!("cladeforge-os-open-{}", std::process::id()));
+        if std::fs::create_dir_all(&dir).is_err() {
+            return;
+        }
+        let delivered = dir.join("double-clicked.nwk");
+        let sibling = dir.join("not-delivered.nwk");
+        std::fs::write(&delivered, b"(A,B)R;").expect("write fixture");
+        std::fs::write(&sibling, b"(A,B)R;").expect("write fixture");
+
+        let delivered_arg = delivered.to_string_lossy().into_owned();
+        assert!(
+            validate_path(&delivered_arg, false).is_err(),
+            "a folder nobody approved must stay closed before the OS hands us a file"
+        );
+        remember_os_delivered_file(&delivered_arg);
+        let read = validate_path(&delivered_arg, false);
+        let write = validate_path(&delivered_arg, true);
+        let other = validate_path(&sibling.to_string_lossy(), false);
+
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(read.is_ok(), "the double-clicked document must open: {read:?}");
+        assert!(write.is_ok(), "saving in place must work too: {write:?}");
+        assert!(
+            other.is_err(),
+            "admitting one document must not admit its folder: {other:?}"
+        );
+    }
+
+    /// A launcher argument must not become a way to read a credential file:
+    /// anything under a dotted or protected home folder is refused even when the
+    /// OS (or a script pretending to be one) supplies it.
+    #[test]
+    fn an_os_delivered_path_inside_a_hidden_folder_is_refused() {
+        let _guard = REGISTRY_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(home) = home_dirs().first().cloned() else {
+            return;
+        };
+        let dir = home.join(format!(".cladeforge-secret-{}", std::process::id()));
+        if std::fs::create_dir_all(&dir).is_err() {
+            return;
+        }
+        let file = dir.join("hidden.nwk");
+        std::fs::write(&file, b"(A,B)R;").expect("write fixture");
+        let arg = file.to_string_lossy().into_owned();
+        remember_os_delivered_file(&arg);
+        let read = validate_path(&arg, false);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            read.is_err(),
+            "a dotted home folder must stay closed even for an OS-supplied path: {read:?}"
+        );
+    }
+
+    /// `cargo test` must never touch the installed app's approval record: the
+    /// suite used to append this machine's real `approved-roots.txt` (review M2).
+    #[test]
+    fn the_test_build_redirects_the_approval_record_to_the_temp_dir() {
+        let path = approved_roots_file().expect("the test build must still have a store");
+        assert!(
+            path.starts_with(std::env::temp_dir()),
+            "the test approval record must live under the temp dir, not {path:?}"
+        );
     }
 
     #[test]

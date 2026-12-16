@@ -176,8 +176,12 @@ export function minLossesBetween(project: Project, u: NodeId | null, v: NodeId |
   if (a === null) return 0;
   if (a === v) return Number.POSITIVE_INFINITY; // upward move: infeasible, not free
   if (a === u) return descentLosses(project, u, v);
-  // Lateral: descend from a to u (dropping siblings) then a to v.
-  return descentLosses(project, a, u) + descentLosses(project, a, v);
+  // Lateral: descend from a to u (dropping siblings) then a to v. The MRCA `a`
+  // is a junction the lineage passes THROUGH (it is neither endpoint), so it
+  // drops its own unused branches too: m-way MRCA drops m−2 (u and v sides are
+  // both used). Omitting this undercounted every polytomy-MRCA lateral move.
+  const mrcaBranches = Math.max(0, (project.nodes[a]?.childrenIds.length ?? 0) - 2);
+  return descentLosses(project, a, u) + descentLosses(project, a, v) + mrcaBranches;
 }
 
 /** True when `v` is a strict ANCESTOR of `u` — a gene lineage mapping back in time. */

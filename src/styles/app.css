@@ -4078,6 +4078,11 @@ body.panel-resizing {
   z-index: var(--z-canvas-ctl);
   width: max-content;
   max-width: 280px;
+  /* A document with many event types adds one row per type; unconstrained, the
+     card grew past the canvas and `.canvas-host`'s overflow:hidden cut the rows
+     (and the collapse control) off. Cap it to the canvas and scroll inside. */
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
   border: 0;
   border-radius: var(--radius-lg);
   background: var(--overlay-bg-strong);
@@ -4108,11 +4113,13 @@ body.panel-resizing {
   flex-direction: column;
   gap: var(--space-1-5);
 }
-/* 用户反馈: legend placement (样式 › 图例设置). */
+/* 用户反馈: legend placement (样式 › 图例设置). The bottom anchors stop above the
+   on-canvas view controls, which share the same corner (both were left:12px;
+   bottom:12px, so the controls covered the legend's last rows). */
 .legend-pos-top-left { top: 12px; left: 12px; right: auto; bottom: auto; }
 .legend-pos-top-right { top: 12px; right: 12px; left: auto; bottom: auto; }
-.legend-pos-bottom-left { bottom: 12px; left: 12px; top: auto; right: auto; }
-.legend-pos-bottom-right { bottom: 12px; right: 12px; top: auto; left: auto; }
+.legend-pos-bottom-left { bottom: 54px; left: 12px; top: auto; right: auto; }
+.legend-pos-bottom-right { bottom: 54px; right: 12px; top: auto; left: auto; }
 /* 用户反馈: item arrangement — vertical columns or horizontal rows. */
 .legend-layout-one-column { display: flex; flex-direction: column; gap: var(--space-1-5); }
 .legend-layout-two-columns {

@@ -109,14 +109,21 @@ function costEquals(a: number, b: number): boolean {
 /**
  * Cost of a state i → j change, defaulting to a uniform (Fitch) matrix.
  * `Infinity` is a LEGAL matrix entry and forbids the transition outright (the
- * DP propagates it naturally); only a NaN cell falls back to the default —
- * silently turning "forbidden" into "cost 1" would invert the user's strongest
- * assumption without a word.
+ * DP propagates it naturally). A missing/NaN/negative cell is treated as
+ * forbidden too: the old fallback to "cost 1" silently replaced a user's
+ * price (or a dimension mismatch) with Fitch scoring for only part of the
+ * matrix, producing a mixed model that was neither the user's nor Fitch.
  */
 export function costOf(matrix: number[][] | undefined, i: number, j: number): number {
-  const v = matrix?.[i]?.[j];
-  if (typeof v !== 'number') return i === j ? 0 : 1;
-  if (Number.isNaN(v)) return i === j ? 0 : 1;
+  // No matrix at all is the uniform (Fitch) model.
+  if (!matrix) return i === j ? 0 : 1;
+  const row = matrix[i];
+  // A short/ragged matrix is NOT a licence to mix user prices with Fitch: the
+  // missing transition is treated as forbidden (infeasible) so the result is
+  // reported instead of silently scoring 1.
+  if (!Array.isArray(row)) return INF;
+  const v = row[j];
+  if (typeof v !== 'number' || Number.isNaN(v) || v < 0) return INF;
   return v;
 }
 
@@ -151,7 +158,37 @@ export function parsimony(
     return dolloParsimony(project, character, options);
   }
   const index = new Map(stateIds.map((id, i) => [id, i]));
-  const matrix = character.costMatrix;
+  // A model label that promises a non-uniform step matrix must actually score
+  // that way when the user has not attached one: `wagner` is ordered, and
+  // multi-state `dollo` uses the documented Camin–Sokal irreversible
+  // approximation (gains from state 0 allowed on every branch, losses and
+  // reversals forbidden) because true single-gain Dollo is only expressible for
+  // two states. Previously both fell through to Fitch and the label was inert.
+  const matrix =
+    character.costMatrix ??
+    (character.model === 'wagner'
+      ? presetCostMatrix('wagner', k)
+      : character.model === 'dollo'
+        ? presetCostMatrix('dollo', k)
+        : undefined);
+  // A negative price rewards change and makes "minimum cost" meaningless.
+  // Reject the whole explicit matrix instead of silently forbidding only the
+  // negative cells (which could still leave a cheaper positive detour).
+  if (
+    character.costMatrix &&
+    character.costMatrix.some(
+      (row) => Array.isArray(row) && row.some((v) => typeof v === 'number' && v < 0),
+    )
+  ) {
+    return {
+      states: new Map(),
+      chosen: new Map(),
+      mpStates: new Map(),
+      cost: INF,
+      feasible: false,
+      changeBranches: new Set(),
+    };
+  }
   const childrenOf = (n: TreeNode) =>
     n.childrenIds.map((id) => project.nodes[id]).filter(Boolean) as TreeNode[];
 
@@ -529,7 +566,7 @@ function dolloParsimony(
     if (Number.isFinite(rootSubtreeCost)) {
       candidates.push({ nodeId: root.id, cost: 1 + rootSubtreeCost, depth: 0 });
     }
-    for (const n of Object.values(project.nodes)) {
+    for (const n of order) {
       if (n.parentId === null) continue;
       if ((forcedOneBelow.get(n.id) ?? 0) !== totalForced1) continue;
       const subtreeCost = (down.get(n.id) as number[])[1];
@@ -630,63 +667,89 @@ function dolloParsimony(
     for (const c of n.childrenIds) parentTrait.set(c, chosen);
   }
 
-  // Global MPR set. For nodes inside the gained subtree an exact outside pass
-  // over the post-gain model says which traits are co-optimal; for nodes above
-  // the gain only trait 0 is reachable — except where the gain itself can
-  // slide up an optimal unifurcation chain (`canOne` marks every node that is
-  // an optimal gain position).
-  const subtreeTotal = (down.get(gainId) as number[])[1];
-  const canOne = new Set<NodeId>();
-  for (const c of candidates) {
-    if (c.cost === best && c.nodeId !== null) canOne.add(c.nodeId);
-  }
-  // Pre-order walk from the gain node down (parents before children).
-  const outside2 = new Map<NodeId, number[]>();
-  outside2.set(gainId, [0, 0]);
-  for (let i = order.length - 1; i >= 0; i -= 1) {
-    const n = order[i];
-    if (n.id === gainId || !inside.has(n.id)) continue;
-    const parent = n.parentId !== null ? project.nodes[n.parentId] : null;
-    const un = parent ? outside2.get(parent.id) : undefined;
-    if (!parent || !un) continue;
-    const siblings = childrenOf(parent).filter((c) => c.id !== n.id);
-    const out = new Array<number>(2).fill(INF);
-    for (let t = 0; t < 2; t += 1) {
-      for (let p = 0; p < 2; p += 1) {
-        if (!Number.isFinite(un[p]) || !Number.isFinite(M_POST[p][t])) continue;
-        let sib = 0;
-        for (const sibNode of siblings) {
-          const gd = down.get(sibNode.id) as number[];
-          let m = INF;
-          for (let u = 0; u < 2; u += 1) {
-            const v = M_POST[p][u] + gd[u];
-            if (v < m) m = v;
+  // Global MPR set. A trait is co-optimal at a node if SOME optimal gain
+  // position yields it there. Computing only the shallowest gain position (the
+  // old behaviour) missed the alternative where the gain slides down, e.g.
+  // root → tip=1: root may be 0 (gain at the tip) or 1 (gain at the root).
+  const outsideFor = (gainNode: NodeId): { inside: Set<NodeId>; outside: Map<NodeId, number[]> } => {
+    const gainInside = new Set(collectSubtreeIds(project, gainNode));
+    const outside = new Map<NodeId, number[]>();
+    outside.set(gainNode, [0, 0]);
+    for (let i = order.length - 1; i >= 0; i -= 1) {
+      const n = order[i];
+      if (n.id === gainNode || !gainInside.has(n.id)) continue;
+      const parent = n.parentId !== null ? project.nodes[n.parentId] : null;
+      const un = parent ? outside.get(parent.id) : undefined;
+      if (!parent || !un) continue;
+      const siblings = childrenOf(parent).filter((c) => c.id !== n.id);
+      const out = new Array<number>(2).fill(INF);
+      for (let t = 0; t < 2; t += 1) {
+        for (let p = 0; p < 2; p += 1) {
+          if (!Number.isFinite(un[p]) || !Number.isFinite(M_POST[p][t])) continue;
+          let sib = 0;
+          for (const sibNode of siblings) {
+            const gd = down.get(sibNode.id) as number[];
+            let m = INF;
+            for (let u = 0; u < 2; u += 1) {
+              const v = M_POST[p][u] + gd[u];
+              if (v < m) m = v;
+            }
+            sib += m;
           }
-          sib += m;
+          const v = un[p] + M_POST[p][t] + sib;
+          if (v < out[t]) out[t] = v;
         }
-        const v = un[p] + M_POST[p][t] + sib;
-        if (v < out[t]) out[t] = v;
       }
+      outside.set(n.id, out);
     }
-    outside2.set(n.id, out);
-  }
+    return { inside: gainInside, outside };
+  };
+
+  const subtreeTotal = (down.get(gainId) as number[])[1];
+  const { inside: gainInside, outside: outside2 } = outsideFor(gainId);
   const mpStates = new Map<NodeId, string[]>();
   for (const n of order) {
     const keep: string[] = [];
     const dn = down.get(n.id) as number[];
-    if (!inside.has(n.id)) {
-      // Above the gained subtree: trait 0 forced, trait 1 only when the node
-      // is itself an optimal gain position (the gain slides up the chain).
+    if (!gainInside.has(n.id)) {
       keep.push(zero);
-      if (canOne.has(n.id) && Number.isFinite(dn[1])) keep.push(one);
     } else {
       const un = outside2.get(n.id) ?? [0, 0];
       if (Number.isFinite(dn[0]) && costEquals(dn[0] + un[0], subtreeTotal)) keep.push(zero);
       if (Number.isFinite(dn[1]) && costEquals(dn[1] + un[1], subtreeTotal)) keep.push(one);
-      // The gain node itself is trait 1 by construction; keep 1 visible even
-      // when the outside pass ties it with a slid-down gain.
       if (n.id === gainId && !keep.includes(one)) keep.push(one);
     }
+    if (keep.length === 0) keep.push(chosenStates.get(n.id) ?? zero);
+    mpStates.set(n.id, keep);
+  }
+
+  // Union over ALL optimal gain positions (including "no gain at all").
+  const global = new Map<NodeId, Set<string>>();
+  for (const n of order) global.set(n.id, new Set<string>());
+  if (Number.isFinite(noGainCost) && noGainCost === best) {
+    for (const n of order) (global.get(n.id) as Set<string>).add(zero);
+  }
+  for (const cand of candidates) {
+    if (cand.cost !== best || cand.nodeId === null) continue;
+    const gid = cand.nodeId;
+    const { inside: gi, outside: go } = outsideFor(gid);
+    const total = (down.get(gid) as number[])[1];
+    for (const n of order) {
+      const set = global.get(n.id) as Set<string>;
+      const dn = down.get(n.id) as number[];
+      if (n.id === gid) set.add(one);
+      if (!gi.has(n.id)) {
+        set.add(zero);
+        continue;
+      }
+      const un = go.get(n.id) ?? [0, 0];
+      if (Number.isFinite(dn[0]) && costEquals(dn[0] + un[0], total)) set.add(zero);
+      if (Number.isFinite(dn[1]) && costEquals(dn[1] + un[1], total)) set.add(one);
+    }
+  }
+  for (const n of order) {
+    const set = global.get(n.id) as Set<string>;
+    const keep = [zero, one].filter((s) => set.has(s));
     if (keep.length === 0) keep.push(chosenStates.get(n.id) ?? zero);
     mpStates.set(n.id, keep);
   }
@@ -784,7 +847,9 @@ export function presetCostMatrix(
       if (i === j) continue;
       if (model === 'unordered') m[i][j] = 1;
       else if (model === 'wagner') m[i][j] = Math.abs(i - j);
-      else m[i][j] = i === 0 && j === 1 ? 1 : INF; // dollo: single irreversible gain
+      // Dollo's Camin–Sokal approximation: a fresh gain from the ancestral
+      // state 0 is allowed on every branch; losses/reversals are forbidden.
+      else m[i][j] = i === 0 ? 1 : INF;
     }
   }
   return m;

@@ -795,16 +795,16 @@ const zh = {
     asrRunningLabel: '求解中…',
     kNullRunningLabel: '正在模拟 BM 零分布…',
     asrResultSummary: '结果摘要',
-    asrNoWarnings: '无降级告警',
-    asrWarningCount: (n: number) => `${n} 类降级告警`,
+    asrNoWarnings: '未发现枝长问题',
+    asrWarningCount: (n: number) => `${n} 项枝长提示`,
     asrWarningList: (kind: string, n: number) => `${kind}：${n} 个节点`,
-    // The four degradation classes are distinct statements — an unset
+    // The four branch-length classes are distinct statements — an unset
     // length is not a recorded zero.
     asrWarnUnset: '未设置枝长（以 1 代替）',
-    asrWarnZero: '枝长为 0（零枝长，按 0 参与计算）',
-    asrWarnNegative: '负枝长（无效，以 1 代替）',
-    asrWarnInvalid: '非有限枝长 NaN/∞（无效，以 1 代替）',
-    asrWarnCollapse: '后验崩塌（全为 −∞，退回均匀分布）',
+    asrWarnZero: '枝长为 0（按 0 参与计算）',
+    asrWarnNegative: '枝长为负数（以 1 代替）',
+    asrWarnInvalid: '枝长不是有限数值（NaN 或 ∞），已按 1 计算',
+    asrWarnCollapse: '后验无法计算（各状态的可能性都为 0），已改用均匀分布',
     asrModelErOnly: '当前仅实现 ER（等速率）Mk：本版只提供 ER 的闭式解，SYM/ARD 尚未实现。',
   },
   layer: {
@@ -840,6 +840,8 @@ const zh = {
     // whole tree on very tall layouts; the zoom readout says so.
     fitClampedTitle: '已触及缩放下限 10%：整棵树仍放不下，请增大层级间距 / 同级枝间距，或折叠部分子树',
     fitClamped: '已达最小缩放',
+    minimapAria: '全树缩略图：拖动或点击可移动视图，方向键可平移',
+    minimapHint: '方向键平移视图（按住 Shift 移动更快）',
   },
   panel: {
     resizeTitle: '拖拽调整面板宽度',
@@ -1843,16 +1845,16 @@ const en: Strings = {
     asrRunningLabel: 'Solving…',
     kNullRunningLabel: 'Simulating the BM null…',
     asrResultSummary: 'Result summary',
-    asrNoWarnings: 'No degradation warnings',
-    asrWarningCount: (n: number) => `${n} degradation warning class${n === 1 ? '' : 'es'}`,
+    asrNoWarnings: 'No branch-length problems found',
+    asrWarningCount: (n: number) => `${n} branch-length note${n === 1 ? '' : 's'}`,
     asrWarningList: (kind: string, n: number) => `${kind}: ${n} node${n === 1 ? '' : 's'}`,
-    // The four degradation classes are distinct statements — an unset
+    // The four branch-length classes are distinct statements — an unset
     // length is not a recorded zero.
-    asrWarnUnset: 'no branch length recorded (imputed as 1)',
-    asrWarnZero: 'branch length recorded as 0 (zero branch length, used as 0)',
-    asrWarnNegative: 'negative branch length (invalid, imputed as 1)',
-    asrWarnInvalid: 'non-finite branch length NaN/∞ (invalid, imputed as 1)',
-    asrWarnCollapse: 'posterior collapse (all −∞, fell back to uniform)',
+    asrWarnUnset: 'no branch length set (treated as 1)',
+    asrWarnZero: 'branch length is 0 (used as 0)',
+    asrWarnNegative: 'branch length is negative (treated as 1)',
+    asrWarnInvalid: 'branch length is not a finite number (NaN or ∞); treated as 1',
+    asrWarnCollapse: 'posterior could not be computed (every state had likelihood 0); a uniform distribution was used',
     asrModelErOnly: 'Only the ER (equal-rates) Mk model is implemented in this version: the closed form is available for ER; SYM/ARD are not offered.',
   },
   layer: {
@@ -1886,6 +1888,8 @@ const en: Strings = {
     // whole tree on very tall layouts; the zoom readout says so.
     fitClampedTitle: 'The minimum zoom (10%) was reached: the tree still does not fit — increase the spacing or collapse subtrees',
     fitClamped: 'Minimum zoom reached',
+    minimapAria: 'Whole-tree overview: drag or click to move the view, arrow keys to pan',
+    minimapHint: 'Arrow keys pan the view (hold Shift for bigger steps)',
   },
   panel: {
     resizeTitle: 'Drag to resize the panel',
