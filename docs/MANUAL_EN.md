@@ -2,7 +2,7 @@
 
 # CladeForge — User Manual (English)
 
-**Applies to CladeForge v0.3.1**
+**Applies to CladeForge v0.4.0**
 
 中文版本：[MANUAL_ZH.md](./MANUAL_ZH.md)
 
@@ -42,40 +42,39 @@ This manual covers every feature of the application, organised by workflow stage
 | Windows | 10 (64-bit) | x86_64 | v0.2.0 release includes `.msi`; size not measured | 512 MB |
 | Linux | glibc ≥ 2.28 | x86_64 | v0.2.0 release includes `.deb`/AppImage; size not measured | 512 MB |
 
-¹ 11.0 (Big Sur) is the supported floor and is declared in `src-tauri/tauri.conf.json`
-(`bundle.macOS.minimumSystemVersion`), so a packaged build writes it into the bundle's
-`LSMinimumSystemVersion`. The v0.1.0 bundle predates that key and still carries Tauri's
-default `10.13`; v0.2.0/v0.3.0/v0.3.1 use the declared floor. No macOS release older than 11.0 has
-been tested.
+¹ 11.0 (Big Sur) is the minimum supported macOS version. Packaged builds from v0.2.0 onward
+declare it and will not start on an older system. The v0.1.0 package still carries the older
+figure it was built with, and no macOS version below 11.0 has been tested.
 
-² v0.1.0 produced only `CladeForge_0.1.0_aarch64.dmg` (non-fat arm64). The v0.2.0 release
-page lists arm64 and x86_64 macOS builds; v0.3.1 is the current source line and its artifacts are
-produced by `.github/workflows/release.yml`. Universal builds remain documented but untested (`rustup target add
-aarch64-apple-darwin x86_64-apple-darwin`, then
-`npm run tauri build -- --target universal-apple-darwin`, which needs `lipo`).
+² v0.1.0 produced only `CladeForge_0.1.0_aarch64.dmg`, which runs on Apple Silicon only. The v0.2.0
+release offers separate Apple Silicon and Intel downloads; v0.3.1 is built by the project's release
+process. A single installer covering both architectures is technically possible but has not been
+tested.
 
 The application ships no browser engine of its own, but it renders into the operating system's own web view (WKWebView on macOS, WebView2 on Windows, WebKitGTK on Linux), which must therefore be present on the host; no other runtime (Java, Python, or Node.js) is needed to run the app.
 
 ### Installation
 
 **Pre-built binaries** — Download from the [Releases page](https://github.com/ZengZichao/CladeForge/releases):
+- v0.4.0: current release; installers are built by the project's release process.
+- v0.3.1: previous patch release; installers are built by the project's release process.
+- v0.3.0: installers are published with the release; build from source below if no installer has been published for your platform.
 - v0.2.0: macOS `.dmg` (arm64 and x86_64), Windows `.msi` (x64), Linux `.deb` or AppImage (x86_64).
-- v0.3.1: current patch release; pre-built artifacts are produced from `.github/workflows/release.yml`.
-- v0.3.0: pre-built artifacts are published from `.github/workflows/release.yml`; build from source below if no artifact has been published for your platform.
 
-**Build from source** — clone the repository:
+**Build from source** — for readers who are comfortable with a terminal; everyday use needs none of
+this. Clone the repository:
 
 ```bash
 git clone https://github.com/ZengZichao/CladeForge.git
 cd CladeForge
 npm install
-npm run dev            # web dev server (no Rust toolchain needed)
-npm run tauri dev      # desktop dev build
-npm test               # run the Vitest suite
+npm run dev            # open the interface in a browser (no Rust needed)
+npm run tauri dev      # run the desktop version while developing
+npm test               # run the automated test suite
 npm run tauri build    # produces the packaged .app / installer
 ```
 
-Prerequisites: Node.js ≥ 20.19, Rust toolchain ≥ 1.90, npm.
+Prerequisites: Node.js ≥ 20.19, Rust ≥ 1.90, npm.
 
 ### First Launch
 
@@ -138,22 +137,22 @@ A **scale bar** appears whenever branch lengths are meaningful for the current l
 
 ### Status Bar
 
-The strip along the bottom reports what is actually on screen: node count, edge count, current zoom percentage (with a note when fit-to-window had to clamp the scale), and the number of selected objects. Selecting exactly two nodes adds an "MRCA highlighted" note.
+The strip along the bottom reports what is actually on screen: node count, branch count, current zoom percentage (with a note when fit-to-window had to clamp the scale), and the number of selected objects. Selecting exactly two nodes adds an "MRCA highlighted" note.
 
 Save state is split into **two independent areas**, shown separately:
 
-- **Local recovery** — autosave (~800 ms debounce) writes the whole workspace to browser/Tauri local storage so it survives a restart; this is **not** the project file.
+- **Local recovery** — autosave (about 800 ms after you stop typing) writes the whole workspace to local storage on your machine so it survives a restart; this is **not** the project file.
 - **Disk** — shows either "Not on disk yet" or the last project-file save time. Only an explicit **File › Save project** (⌘S) / **Save as** updates it.
 
 ### Small Windows
 
 Below **900 px** of window width the shell switches to a compact arrangement: the module rail becomes a bottom tab bar, and the left and right panels become overlays that each carry their own close button. ⌘. shows or hides them. At ≤640 px (phones) a one-time notice explains that CladeForge is desktop-first and mobile is for viewing/demonstration; you can continue afterwards. The splitters between panels drag between 180 and 620 px, and the widths are remembered between sessions.
 
-Hiding the panels with ⌘. has an explicit trade-off: the inspector is unmounted while hidden so it does not render invisibly, which means its expanded sections and search text reset when the panel comes back. Canvas and document data are unaffected.
+Hiding the panels with ⌘. has an explicit trade-off: the inspector is closed while hidden so it does not keep drawing off-screen, which means its expanded sections and search text reset when the panel comes back. Canvas and document data are unaffected.
 
 ### Right Panel — Inspector
 
-When you select a node or custom edge on the canvas, the inspector panel shows all editable properties for that object: name, branch length, support value, age, style overrides, character states, evolutionary events, and confidence/evidence metadata. Properties that inherit from global defaults are marked "Inherits global default"; those you have overridden are marked "Overrides global default."
+When you select a node or custom link on the canvas, the inspector panel shows all editable properties for that object: name, branch length, support value, age, style overrides, character states, evolutionary events, and confidence/evidence metadata. Properties that inherit from global defaults are marked "Inherits global default"; those you have overridden are marked "Overrides global default."
 
 The inspector is searchable — type in its "Search properties…" field to cut straight to a property, and star a property you use often to pin it in a **Favourites** section at the top. Each section header counts how many of its properties this object overrides, and the introductory hints beside sections can be dismissed. Which sections are open, what you starred, and which hints you dismissed are stored per language, so the panel returns the way you left it.
 
@@ -161,7 +160,7 @@ A node's label gets its own placement controls: nine anchor positions plus an au
 
 ### Command Palette (⌘K)
 
-Press ⌘K (macOS) or Ctrl + K (Windows/Linux) at any time to open the command palette; press it again to close it. The current build offers **60 commands** in seven categories — **File, Edit, View, Tree operations, Analysis, Reconciliation, Help** (displayed in that order) — each entry carrying an icon and its keyboard hint.
+Press ⌘K (macOS) or Ctrl + K (Windows/Linux) at any time to open the command palette; press it again to close it. The current build lists **56 commands** in seven categories — **File (19), Edit (5), View (4), Tree operations (13), Analysis (5), Reconciliation (5), Help (5)** — displayed in that order. The count covers every entry the palette lists, including the tree-editing commands that appear greyed out and unavailable in the reconciliation workspace. Each entry carries an icon, and entries with a keyboard shortcut also show its keys.
 
 Type to filter. Every command matches its displayed name, its English alias, and the pinyin spelling of its Chinese name, so `dakai` finds Open project and `baocun` finds Save project. Use ↑/↓ to navigate and Enter to execute.
 
@@ -170,7 +169,7 @@ The following live in the **File › Tools** menu (and are searchable in ⌘K):
 - **Find & replace** — batch-replace text across node names, hypothesis notes, event labels/notes, character and state names, hypothesis-layer text and gene-tree names; scope it to the current document or all tabs, with a full preview before anything is applied. On the active document this is one undoable step.
 - **History** — lists the undo stack and redoable steps (with action names and times); click to jump straight to a step.
 - **Sample library** — browse and open built-in samples at any time (new tab, or replace the current document).
-- **Operation log** — every import / export / save / validation notification in one reviewable list (successes, degradations, failures), copyable and clearable.
+- **Operation log** — every import / export / save / validation notification in one reviewable list (successes, warnings, failures), copyable and clearable.
 
 The palette also keeps a few entries found nowhere else: extract the selected subtree into a new tab, import a gene tree, enter or exit the reconciliation view, export the reconciliation report, the tree-distance table, and re-open the Getting Started Tour.
 
@@ -206,14 +205,14 @@ A tab's tooltip shows three lines: project name, disk path (or "not saved to dis
 - **Collapse/Expand** — Right-click a node → "Collapse subtree" or "Expand subtree". Collapsed subtrees show a triangle marker.
 - **Ladderize ascending/descending** — Sorts children at every node by subtree size, producing a more compact and readable tree. Available from the context menu or the command palette.
 
-### Custom Edges (Reticulation Links)
+### Custom Links (Reticulation)
 
-Beyond the tree topology, CladeForge supports custom edges for reticulation events (hybridisation, horizontal gene transfer, etc.):
+Beyond the tree topology, CladeForge supports custom links for reticulation events (hybridisation, horizontal gene transfer, etc.):
 
 1. Hover a node — a small circular **port** appears at its top-right.
-2. Drag from the port to another node to create a custom edge.
-3. Configure the edge's label, colour, width, dash style, arrow, and curvature in the inspector panel.
-4. Select the edge and press Delete, or right-click it to delete it.
+2. Drag from the port to another node to create a custom link.
+3. Configure the link's label, colour, width, dash style, arrow, and curvature in the inspector panel.
+4. Select the link and press Delete, or right-click it to delete it.
 
 ### Multiple Selection
 
@@ -235,7 +234,7 @@ Open the search field with the magnifier button in the canvas controls, or press
 |--------|-------------|
 | **Rectangular cladogram** | Equal-depth steps; branch lengths ignored. Classic publication style. |
 | **Rectangular phylogram** | Branch lengths determine horizontal position; tips are not aligned. |
-| **Time-calibrated tree (chronogram)** | Nodes positioned on a real time axis by their recorded ages; geological era bands and environmental events overlay it. The layout is internal id `time-calibrated`. |
+| **Time-calibrated tree (chronogram)** | Nodes positioned on a real time axis by their recorded ages; geological era bands and environmental events overlay it. |
 | **Circular tree** | Radial layout; equal-angle or branch-length-based. |
 
 ### Orientations
@@ -257,7 +256,7 @@ Adjust the **level gap** (horizontal spacing between depth levels) and **sibling
 
 ### Support Threshold
 
-A project stores a **support threshold** (0–100, default 70), and the **Style module panel does provide a control** for it (“Support threshold” → “Threshold (0–100)”). The threshold is live on both sides of the WYSIWYG promise, but it acts differently in each:
+A project stores a **support threshold** (0–100, default 70), and the **Style module panel does provide a control** for it (“Support threshold” → “Threshold (0–100)”). The threshold applies both on screen and in the exported figure, but it acts differently in each:
 
 - **On the canvas** — a branch whose support falls below the threshold is drawn dashed and lighter.
 - **In the exported figure** — the printed support label is drawn in the muted axis grey rather than full black, so weakly supported nodes read as weak in the publication image; the branch geometry itself is left untouched.
@@ -393,7 +392,7 @@ Open the **Hypotheses** module (left panel, Content group):
 
 Character evolution inference provides *advisory* suggestions — it does not overwrite your hypotheses. You choose which suggestions to accept.
 
-Open the **Analysis** module (left panel, Inference group) and click **Character evolution inference…**, or use the ⌘K command palette. The Analysis module now owns results and inference only: it summarises the active character's parsimony cost, CI/RI, consistency and correlations, then offers “Character evolution inference” and Mk reconstruction. The tree-summary statistics are collapsed by default so they no longer push the tools below the fold. The **character matrix** belongs to character management and stays in the Characters module.
+Open the **Analysis** module (left panel, Inference group) and click **Character evolution inference…**, or use the ⌘K command palette. The Analysis module now owns results and inference only: it summarises the active character's parsimony cost, CI/RI, consistency and correlations, then offers “Character evolution inference” and Mk reconstruction. The tree-summary statistics are collapsed by default so they no longer push the tools out of view. The **character matrix** belongs to character management and stays in the Characters module.
 
 The full dialog covers parsimony ancestral-state suggestions, consistency checks, character correlations and permutation tests; the Analysis module itself only summarises and links to it. Suggestions only enter a hypothesis when you accept them node by node in the inspector.
 
@@ -410,22 +409,22 @@ Ancestral-state reconstruction under the Mk (Markov-k) model, configured in the 
 
 - **Rate model** — Only the **ER (equal-rates)** Mk model is implemented: the closed-form transition probability holds for ER alone, so SYM and ARD are deliberately not offered.
 - Uses Felsenstein pruning (down-pass) + sibling/parent up-pass for marginal posterior probabilities.
-- All likelihood computations are performed in **log-space** (log-sum-exp) to prevent underflow on large trees.
-- The rate is normalised by the mean branch length, making the result invariant to the absolute scale of relative branch lengths.
+- All likelihood computations are carried out on log-transformed values (log-sum-exp), so very large trees do not lose precision to extremely small numbers.
+- The rate is normalised by the mean branch length, so the result does not change when the branch lengths are rescaled.
 - Results are displayed as **pie charts** on internal nodes, showing the probability distribution over states.
 - **Display threshold** (“Show only states with posterior probability ≥ the threshold”) is a rendering control only: wedges below the threshold are not drawn, and when one state reaches 1 − threshold the pie is filled solid with that state. The threshold never enters the likelihood calculation.
 
 Branch-length problems are **reported per class, not silently patched**, because the four cases mean different things — an unset length is not a recorded zero:
 
-| Degradation reported by the result summary | How ASR handles it |
+| Branch-length problem reported in the result summary | How ASR handles it |
 |-------------------------------------------|--------------------|
 | No branch length recorded | imputed as 1 |
 | Branch length recorded as 0 | kept as 0 — a genuine zero-length branch |
 | Negative branch length | invalid, imputed as 1 |
-| Non-finite branch length (NaN / ∞) | invalid, imputed as 1 |
+| Branch length that is not a finite number (NaN / ∞) | invalid, imputed as 1 |
 | Posterior collapse (all log-likelihoods −∞) | falls back to a uniform distribution |
 
-The summary lists how many nodes fall in each class, or states that there are no degradation warnings.
+The summary lists how many nodes fall in each class, or states that no branch-length problem was found.
 
 Run ASR from the Analysis module or the command palette (“Mk ancestral-state reconstruction”). Clear the pie charts with “Clear ancestral-state reconstruction”.
 
@@ -475,12 +474,12 @@ By default 999 permutations run, so the smallest reportable value is printed as 
 ### Tree Summary Statistics
 
 - Tip count, internal-node count, resolution (binary ratio)
-- Mean and total branch length, and tree height (root-to-tip) — reported in branch-length units when lengths are recorded, otherwise in edge counts (topological depth). Branches without a recorded length count as 0 in the total; the panel states how many branches carry lengths and how many do not, since 0 (a true contemporaneous split) is different from unrecorded.
+- Mean and total branch length, and tree height (root-to-tip) — reported in branch-length units when lengths are recorded, otherwise in branch counts (topological depth). Branches without a recorded length count as 0 in the total; the panel states how many branches carry lengths and how many do not, since 0 (a true contemporaneous split) is different from unrecorded.
 - Sackin index and Colless index (tree balance). On a tree with polytomies the Colless value is the max−min multifurcation variant, is not normalised by node count, and is therefore **not** directly comparable with a binary tree's Colless value — the panel reports how many internal nodes are non-binary.
 
 ### Continuous Characters
 
-- **Blomberg’s K** — a *point estimate* relative to Brownian motion, where the BM expectation is K = 1: K > 1 means the character is more clustered than BM predicts, K < 1 more dispersed. A seeded Brownian-motion simulation on the same tree (button "Simulate BM null") gives a two-sided p-value; without it, the distance between K and 1 may sit entirely inside what a random draw would produce, and the panel states that explicitly. A real zero-length branch is used as zero and reported separately from imputed ones. Separately: a tree that is not fully binary inflates CI/RI, and the panel says so.
+- **Blomberg’s K** — a *point estimate* relative to Brownian motion, where the BM expectation is K = 1: K > 1 means the character is more clustered than BM predicts, K < 1 more dispersed. A seeded Brownian-motion simulation on the same tree (button "Simulate BM null") gives a two-sided p-value; without it, the distance between K and 1 may sit entirely inside what a random draw would produce, and the panel states that explicitly. A real zero-length branch is used as zero and reported separately from branches filled in as 1. Separately: a tree that is not fully binary inflates CI/RI, and the panel says so.
 - **Branch-length coverage** travels with every K. A fully measured tree reports that all branches use the supplied lengths; a partially measured one warns that the remaining branches were imputed as 1, which makes the value a *topological* (cladogram-scale) K rather than a time-scaled one — a difference that matters when comparing K across trees.
 - A K is only produced when at least one continuous character is scored. When it cannot be computed, the panel names the reason instead of showing a number.
 
@@ -521,7 +520,10 @@ After creating or importing, you can manually refine the reconciliation:
 - Use **Suggest via MRCA** to automatically map unmapped internal gene nodes to their most recent common ancestor in the species tree.
 - The consistency checker reports mapping conflicts and event inconsistencies.
 
-### DP Solver
+### Optimal-solution solver
+
+The solver uses dynamic programming: it works through the tree one node at a time and keeps the
+cheapest combination of events for every possible placement, instead of trying every scenario.
 
 1. In the inspector's **Optimal solution** section (nothing selected), set the **costs** for duplication (δ), transfer (τ), and loss (λ); the preset menu fills the unit vector (1, 1, 1, the default) or the conservative eukaryote vector (1, 2, 1).
 2. Choose the model options: free root (off by default), the root-transfer and origin fees, the time-feasibility check (on by default) and the event tie priority.
@@ -541,7 +543,7 @@ The reported result states the solver's own scope rather than leaving you to inf
 
 The module keeps running tallies for the active gene tree as you edit: speciations σ, duplications δ, transfers τ, losses λ, and how many internal nodes are mapped.
 
-**Requirements:** The solver requires binary gene trees. Polytomies break the lineage bookkeeping — resolve them first. Species trees may have any arity.
+**Requirements:** The solver requires binary gene trees. A polytomy leaves the gene lineages ambiguous — resolve it first. Species trees may have any arity.
 
 ### Reconciliation View (a workspace of its own)
 
@@ -558,11 +560,11 @@ Ways in: the **Reconcile** sample card (gene-family reconciliation) lands here i
 
 ### Nested view (embedded layout)
 
-The **Side-by-side / Embedded** segmented control in the toolbar switches the canvas layout. The **nested view** draws both trees in one coordinate system: the species tree is the only skeleton — every species branch is a THICK tube (default 18 world px, adjustable 10–32 in the View section) with equally thick vertical hub bars at the internal nodes — and the gene tree's THIN event-coloured lineages are nested INSIDE those tubes, clipped by an SVG mask to "tubes ∪ hubs" so they never leak when zooming.
+The **Side-by-side / Embedded** segmented control in the toolbar switches the canvas layout. The **nested view** draws both trees in one coordinate system: the species tree is the only skeleton — every species branch is a THICK tube (default 18 px, adjustable 10–32 in the View section) with equally thick vertical hub bars at the internal nodes — and the gene tree's THIN event-coloured lineages are nested INSIDE those tubes, clipped so they cannot be drawn outside them even when zooming.
 
 - **Reading the figure**: σ speciation = children enter different sub-tubes; δ duplication = parallel lanes within one tube; τ transfer = a cross-tube transfer arc from the donor tube to the recipient tube (dashed = time-infeasible; without node ages the legend says "topological transfer"); λ loss = a loss stub at the fork where lineages die (hollow/dashed = inferred structural loss; `λ!` = the asserted count is below the structural minimum). Tube width adapts to how many gene lanes coexist on that branch (capped; an overflow badge appears) — it reflects gene copy number, not support or time.
 - **Honest display**: an internal gene node with no usable assumption whose children are *all* placed is DISPLAY-INFERRED to its children's MRCA (dashed) and never written into the project file; truly unmapped nodes land in a labelled orphan gutter (unmapped gene nodes) connected by a dashed line to their nearest placed ancestor. Trees without node ages/lengths are labelled "topological sketch" in the header.
-- **Building an evolutionary path**: select a gene node, then **Alt + click** a species tube — the node is mapped onto that branch and the clicked within-branch position is recorded (`branchFraction`, 0 = parent end, 1 = the mapped node's end). The first time you enter the nested view, a one-time hint bar under the header states this gesture (dismissible; it disappears automatically after the first Alt + click and remembers the dismissal). The inspector offers a branch-position slider (with a one-click "Auto" reset) and a transfer-donor select (shown for τ only; auto-derived from "a species node outside the recipient subtree" by default, explicitly overridable). Both fields persist in the project file, and the reconciliation report / NHX output carry them as a branch-position column and `BF=` / `TD=` tags.
+- **Building an evolutionary path**: select a gene node, then **Alt + click** a species tube — the node is mapped onto that branch and the clicked position within the branch is recorded as a fraction of its length (0 = parent end, 1 = the mapped node's end). The first time you enter the nested view, a one-time hint bar under the header states this gesture (dismissible; it disappears automatically after the first Alt + click and remembers the dismissal). The inspector offers a branch-position slider (with a one-click "Auto" reset) and a transfer-donor select (shown for τ only; auto-derived from "a species node outside the recipient subtree" by default, explicitly overridable). Both fields persist in the project file, and the reconciliation report / NHX output carry them as a branch-position column and `BF=` / `TD=` tags.
 - **Export the figure**: in the embedded mode the toolbar gains "Export figure", writing the nested reconciliation drawing as a standalone vector SVG (with legend and version metadata) for hypothesis documents.
 - Switching layout modes never touches selections, mappings or undo history; "Reset view settings" no longer kicks you out of the embedded mode. The status bar shows a single zoom readout there, and the sync-zoom toggle hides.
 
@@ -633,9 +635,9 @@ Overlay dated environmental context on the time axis:
 
 ### Age Estimation
 
-**Estimate ages from topology** assigns each node an age from its topological depth — the number of edges from the root, scaled to the oldest age already present in the tree. It does not read branch lengths, so what it produces is a relative ordering, not a dated phylogeny.
+**Estimate ages from topology** assigns each node an age from its topological depth — the number of branches from the root, scaled to the oldest age already present in the tree. It does not read branch lengths, so what it produces is a relative ordering, not a dated phylogeny.
 
-Nodes filled in this way keep a provenance flag: the panel warns that part of the tree's ages are topological estimates rather than fossil or calibration evidence, records that they are expressed in edge counts, and asks you to check them item by item before using the figure in an analysis or a submission. Each estimated age remains editable in the inspector, which is where you replace an estimate with real calibration evidence.
+Nodes filled in this way keep a provenance flag: the panel warns that part of the tree's ages are topological estimates rather than fossil or calibration evidence, records that they are expressed in branch counts, and asks you to check them item by item before using the figure in an analysis or a submission. Each estimated age remains editable in the inspector, which is where you replace an estimate with real calibration evidence.
 
 ---
 
@@ -656,20 +658,20 @@ Per-object overrides are preserved when you apply a preset.
 
 ### Per-Object Styling
 
-Select any node or edge on the canvas to style it individually in the inspector:
+Select any node or custom link on the canvas to style it individually in the inspector:
 
 **Nodes:**
 - Shape: Circle, Square, Diamond, None
 - Size, fill colour, stroke colour, stroke width (number or slider)
 - Label: show/hide, colour, font size, font weight (300–900), italic, bold, rotation, label X/Y offset; font size, rotation and the offsets all take a number or a slider
 
-**Branches (incoming edge to a node):**
-- Shape: Thin line, **Curved** (the smooth cubic/tube style from PhyloRecViewer), Thick bar (rectangular), Rounded bar
+**Branches (the branch entering a node):**
+- Shape: Thin line, **Curved** (a smooth curve), Thick bar (rectangular), Rounded bar
 - Colour, width (number or slider), dash style (solid/dashed/dotted)
 - **Apply to subtree**: applies the current colour to the selected node’s incoming branch and every descendant branch in one step; siblings and ancestors are untouched, and individual branches can still be changed afterwards.
 - With a character’s **Paint on: Branches**, the branch colour comes from the child node’s character value and overrides the ordinary branch colour; switch back to **Nodes** to restore it.
 
-**Custom edges:**
+**Custom links:**
 - Label, colour, width (number or slider), dash, arrow, curvature (number or slider)
 
 Every property with both a number box and a slider edits the same value: type an exact number or drag the slider for a live preview; one drag records one undo step. The Style module's branch width, spacing, font size, rotation and the global taxon-label X/Y offsets offer the same sliders; a node's own offset in the inspector overrides the global value. Node size/stroke width and label font size, rotation and X/Y offset in the inspector do too.
@@ -680,7 +682,7 @@ Enable a depth-based colour gradient in the Style module: branches without per-n
 
 ### Canvas Settings
 
-The Style module exposes the **canvas background** colour and the **default link colour** used by custom edges; both feed straight into the exported figure. Canvas dimensions are part of the project schema but are not editable from the panels yet — the exported image sizes itself to the tree.
+The Style module exposes the **canvas background** colour and the **default link colour** used by custom links; both feed straight into the exported figure. Canvas dimensions are stored in the project file but are not editable from the panels yet — the exported image sizes itself to the tree.
 
 ---
 
@@ -690,17 +692,16 @@ The Style module exposes the **canvas background** colour and the **default link
 
 | Format | Extensions | Notes |
 |--------|-----------|-------|
-| **Newick** | `.nwk`, `.newick`, `.tree`, `.tre` | Branch lengths and support values are parsed and NHX comments round-trip. Rootedness markers `[&R]` / `[&U]` and an explicit `[&support=…]` are read and written back, so a tree keeps what it arrived with. Files containing several trees are detected. |
+| **Newick** | `.nwk`, `.newick`, `.tree`, `.tre` | Branch lengths and support values are parsed, and NHX comments survive being read and saved again. Rootedness markers `[&R]` / `[&U]` and an explicit `[&support=…]` are read and written back, so a tree keeps what it arrived with. Files containing several trees are detected. |
 | **NEXUS** | `.nex`, `.nexus` | Every `TREE` statement in every `TREES` block is read, honouring an optional `TRANSLATE` table — not just the first tree. A file carrying several trees is passed to the multi-tree dialog. |
 | **NeXML** | `.xml`, `.nexml` | Reads OTUs, one or more trees (with branch lengths), StandardCells / ContinuousCells character matrices and the cladeforge: event / hypothesis-layer annotations. Polymorphic cells that cannot be represented are skipped and reported; a matrix-only file lands its characters on the active document. |
 | **Multi-tree files** | — | If a file contains multiple trees, a dialog lets you pick one, import all as separate tabs, or build a consensus tree (strict or 50% majority rule). |
-| **NeXML** | `.xml`, `.nexml` | Imports trees, characters and cladeforge: semantic annotations; see "NeXML import" below. |
 
-**Drag-and-drop & file associations** — The **web build** supports dropping a file anywhere on the window to import it. The **desktop build** disables HTML5 drag-and-drop for security policy reasons: use **File › Open…** (⌘O, for `.cladeforge.json`) or **File › Import tree…**, or double-click an associated `.cladeforge.json` project file. Because `.cladeforge.json` is a compound extension, some systems match it as `.json`; if association misbehaves, set CladeForge as the default app for that file type explicitly.
+**Drag-and-drop & file associations** — The **web build** supports dropping a file anywhere on the window to import it. The **desktop build** blocks dropping files onto the window for security reasons: use **File › Open…** (⌘O, for `.cladeforge.json`) or **File › Import tree…**, or double-click an associated `.cladeforge.json` project file. Because `.cladeforge.json` is a compound extension, some systems match it as `.json`; if association misbehaves, set CladeForge as the default app for that file type explicitly.
 
-Both directions also work in the plain web build, where the desktop's native file dialogs are replaced by a browser download and an `<input type="file">`. Only how the file reaches disk changes; the formats and options do not.
+Both directions also work in the plain web build, where the desktop's native file dialogs are replaced by a browser download and the browser's own file picker. Only how the file reaches disk changes; the formats and options do not.
 
-PNG, PDF and SVG export raise a busy veil while the figure is rendered, which for a large tree can take a second or more — the veil is there so a slow export is never mistaken for a freeze.
+PNG, PDF and SVG export show a busy overlay while the figure is rendered, which for a large tree can take a second or more — the overlay is there so a slow export is never mistaken for a freeze.
 
 ### Export
 
@@ -709,14 +710,14 @@ Open the **Export** module (left panel, Output group) or use the ⌘K command pa
 | Format | Group | Description |
 |--------|------|-------------|
 | **SVG** | Vector | Publication-quality vector graphic. WYSIWYG — matches the canvas exactly. Includes semantic layer (character colours, transitions, events, time axis, auto legend). |
-| **PDF** | Vector | Vector PDF for print/publication (jsPDF + svg2pdf.js). Derived from the SVG. |
-| **PNG** | Raster | Bitmap rasterised from the SVG. Resolution (DPI) is set in **Export options…** (default 300 dpi); a canvas large enough to reach the browser's canvas ceiling has its effective scale reduced so the export still completes. |
-| **TIFF** | Raster | Uncompressed baseline TIFF (RGBA) from the same SVG raster pipeline; the X/Y resolution tags carry the DPI. Several journals require TIFF — set the target density under "Export options…". |
+| **PDF** | Vector | Vector PDF for print/publication. Derived from the SVG. |
+| **PNG** | Raster | Bitmap rasterised from the SVG. Resolution (DPI) is set in **Export options…** (default 300 dpi); if the figure would exceed the largest image the browser can render, the effective scale is reduced so the export still completes. |
+| **TIFF** | Raster | Uncompressed TIFF with an alpha channel, produced from the same rasterised figure; the DPI is written into the file's resolution fields. Several journals require TIFF — set the target density under "Export options…". |
 | **Newick** | Data files | Tree topology with branch lengths and support values. |
 | **NEXUS** | Data files | Full NEXUS file with optional CHARACTERS block, ASSUMPTIONS block (hypothesis layers), MrBayes block, and BEAST block. |
 | **NeXML** | Data files | Tree + characters + cladeforge: semantic annotations (events, hypothesis layers, provenance), readable by RNeXML / pynexml / DendroPy; can also be read back with **Import tree…** (see above). |
-| **Hypothesis JSON** | Data files | A versioned archive (`kind: "hypothesis-export"`, its own schema `0.1.0`) of the **active** layer: character states for every tip, scored or not, plus events, confidence and evidence, and layer metadata. Export each layer separately to compare them. |
-| **R script** | Data files | Self-contained executable R script (sole dependency: the `ape` package) that regenerates the figure and re-runs Sankoff parsimony—including forbidden transitions and polymorphic tips—the single-gain Dollo DP, and Mk-model ASR at the rate the application used; a character the application refused is skipped with its reason. |
+| **Hypothesis JSON** | Data files | A versioned archive (`kind: "hypothesis-export"`, with its own version number `0.1.0`) of the **active** layer: character states for every tip, scored or not, plus events, confidence and evidence, and layer metadata. Export each layer separately to compare them. |
+| **R script** | Data files | Self-contained executable R script (sole dependency: the `ape` package) that regenerates the figure and re-runs Sankoff parsimony—including forbidden transitions and polymorphic tips—the single-gain Dollo reconstruction, and Mk-model ASR at the rate the application used; a character the application refused is skipped with its reason. |
 | **Reconciliation report** | Data files | Markdown summary of the DTL reconciliation scenario. |
 | **Narrative report** | Reports | Markdown summary of the tree, characters, events, and hypotheses. |
 
@@ -740,7 +741,7 @@ The dialog lets you include:
 
 ### WYSIWYG Export
 
-The SVG export is generated from scratch (not by cloning the live DOM) to ensure tight cropping, no editing chrome, and exact path/label consistency with the canvas. When the semantic layer is active, the export includes character colouring, state transitions, event badges, causal-chain links, the time axis, era bands, environmental events, and an auto-generated legend.
+The SVG export is generated from scratch (not by copying the screen image) to ensure tight cropping, no editing chrome, and exact path/label consistency with the canvas. When the semantic layer is active, the export includes character colouring, state transitions, event badges, causal-chain links, the time axis, era bands, environmental events, and an auto-generated legend.
 
 ---
 
@@ -770,7 +771,7 @@ The SVG export is generated from scratch (not by cloning the live DOM) to ensure
 
 | Shortcut | Action |
 |----------|--------|
-| Delete / Backspace | Delete the selected nodes, or the selected custom edge. Risky deletions ask for confirmation, and the toast offers an Undo that reverts that deletion |
+| Delete / Backspace | Delete the selected nodes, or the selected custom link. Risky deletions ask for confirmation, and the toast offers an Undo that reverts that deletion |
 | F2 | Rename selected node |
 | Esc | Clear selection / abort gesture |
 | Esc | Leave the reconciliation view (reconciliation view only) |
@@ -800,26 +801,26 @@ The SVG export is generated from scratch (not by cloning the live DOM) to ensure
 
 - Wherever this table writes ⌘, **Ctrl is accepted too**, so the same chords work on Windows and Linux.
 - Shortcuts are ignored while a text field has focus **and while an input method is composing** — an otherwise-live ⌘ chord arriving mid-composition cannot fire an edit, which matters most for Chinese input.
-- **The web build does not own ⌘W** (the browser closes its own tab and a page cannot intercept it): with multiple tabs ⌘W still closes the active document tab; with a single tab it does nothing. On the desktop a single-tab ⌘W means "close the window", behind the unsaved-changes guard.
+- **The web build does not own ⌘W** (the browser closes its own tab and a page cannot intercept it): with multiple tabs ⌘W still closes the active document tab; with a single tab it does nothing. On the desktop a single-tab ⌘W means "close the window", and asks you to confirm first if there are unsaved changes.
 
 ---
 
 ## 14. Project File Format
 
-CladeForge projects are stored as JSON files with the `.cladeforge.json` extension. The current schema version is **0.2.0** (independent of the application version; see `docs/FORMAT.md` for the field-by-field reference and a minimal example).
+CladeForge projects are stored as JSON files with the `.cladeforge.json` extension. The current file-format version is **0.2.0** (independent of the application version; see `docs/FORMAT.md` for the field-by-field reference and a minimal example).
 
-The file is an envelope rather than a bare project: `app` (`"CladeForge"`), `version`, and `project` (the document described below). Reading runs an explicit, ordered version-migration step: a `0.1.0` file migrates forward to `0.2.0` (the new fields — support kind/scale, node-age intervals, tip annotations, hypothesis-layer statements, analysis results, provenance, save-path memory — all backfill with defaults), while a file stamped newer than this build is opened on a best-effort basis and tells you so. The envelope deliberately keeps the version the document was actually validated against rather than re-stamping it with this build's version, so a partially understood file cannot come back claiming to be migrated.
+The file wraps the project instead of holding it at the top level: `app` (`"CladeForge"`), `version`, and `project` (the document described below). When a file is opened, an older `0.1.0` file is upgraded to `0.2.0` in one ordered step: fields added since then — support kind and scale, node-age ranges, tip annotations, hypothesis-layer statements, analysis results, provenance, the remembered save path — are filled in with their default values. A file written by a newer version than the one you are running is opened as far as possible, and the load report tells you so. The wrapper keeps the version the document was actually checked against instead of replacing it with the running application's version, so a file that was only partly understood is never reported back as if it had been fully upgraded.
 
 ### Structure
 
 A project file contains:
-- `nodes` — Adjacency map of all tree nodes (id, label, parentId, childrenIds, branchLength, support, age, style overrides, character states, etc.)
+- `nodes` — All tree nodes, keyed by id (label, parent id, child ids, branch length, support value, age, style overrides, character states, etc.)
 - `rootId` — The root node's id.
-- `customEdges` — Array of reticulation/special edges.
+- `customEdges` — The custom links you drew (reticulation or other non-tree connections).
 - `layout` — Layout type, orientation, mode, spacing, time unit, support threshold.
 - `canvas` — Canvas dimensions and background.
-- `defaults` — Default node, branch, and edge styles; branch gradient.
-- `characters` — User-defined character definitions (discrete/continuous, states, cost matrices).
+- `defaults` — Default node, branch, and custom-link styles; branch gradient.
+- `characters` — User-defined characters (discrete/continuous, states, cost matrices).
 - `events` — Annotated evolutionary events with causal-chain links.
 - `layers` — Named hypothesis layers.
 - `activeLayerId` — The currently active layer.
@@ -831,13 +832,13 @@ A project file contains:
 
 ### Undo/Redo
 
-CladeForge maintains 100 undo steps by default (300 or 1000 can be selected in Preferences) using structural sharing (Immer). All topology edits, style changes, character assignments, and event placements are undoable.
+CladeForge keeps 100 undo steps by default (300 or 1000 can be selected in Preferences). The history stores only what changed, so a long history stays compact. All topology edits, style changes, character assignments, and event placements are undoable.
 
 Note that **the undo stack is per session**. Reloading the page or restarting the app restores document content from local recovery, but not the pre-reload undo history (the history-limit setting applies to the current session).
 
 ### Autosave and Recovery
 
-CladeForge autosaves the workspace to local storage while you work and restores it on the next launch. The status indicator is driven by the **actual write result**, never by a debounce timer, so it cannot report success for a write that failed:
+CladeForge autosaves the workspace to local storage while you work and restores it on the next launch. The status indicator reflects the **actual write result**, not an assumption that the write will succeed, so it cannot report success for a write that failed:
 
 | Indicator (hover it for the detail) | Meaning |
 |-------------------------------------|---------|
@@ -865,14 +866,14 @@ Midpoint rerooting requires branch-length data to compute the longest path. Add 
 
 ### The DTL solver reports "needs a binary gene tree"
 
-The DTL dynamic-programming solver requires binary gene trees. Polytomies break lineage bookkeeping. Resolve polytomies in the gene tree before running the solver. (Species trees may have any arity.)
+The DTL dynamic-programming solver requires binary gene trees. A polytomy leaves the gene lineages ambiguous. Resolve polytomies in the gene tree before running the solver. (Species trees may have any arity.)
 
 ### ASR pie charts show uniform distributions
 
 This can happen when:
 - All tips have the same state (no variation to reconstruct).
 - Branch lengths are unrecorded or invalid (imputed as 1, which can flatten the signal). A length deliberately recorded as 0 is kept as 0.
-- Posterior collapse due to numerical underflow on very large trees (reported as a warning).
+- Posterior collapse: on very large trees the likelihood values become too small to tell apart numerically (reported as a warning).
 
 Check the warnings in the ASR result summary.
 
@@ -890,7 +891,7 @@ Project files are JSON and can grow large with many character states, events, an
 
 ### A file is rejected as too large
 
-The parsers guard themselves before any data reaches the UI: tree text is capped at 64 MB, project JSON at 192 MB, and a single parse at 2 000 000 nodes. Real documents stay far below these ceilings (a 10 000-tip Newick is roughly 250 kB), so a rejection usually means the content does not match the extension — a binary saved under a `.nwk` name, or a corrupted hand-edited project blob. The message reports the actual size alongside the limit.
+Before any file content is displayed, CladeForge checks its size: tree text is capped at 64 MB, project JSON at 192 MB, and a single parse at 2 000 000 nodes. Real documents stay far below these ceilings (a 10 000-tip Newick is roughly 250 kB), so a rejection usually means the content does not match the extension — a binary file saved under a `.nwk` name, or a project file damaged by hand-editing. The message reports the actual size alongside the limit.
 
 ---
 

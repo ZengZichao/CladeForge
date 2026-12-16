@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   parseNexus,
+  parseNexusFile,
   parseNexusMatrix,
   parseNexusTrees,
   serializeNexus,
@@ -395,5 +396,96 @@ END;`;
         [3, 0],
       ]);
     });
+  });
+});
+
+describe('review fixes (2026-12-15)', () => {
+  it('reads CHARLABELS as the character name', () => {
+    const nx = `#NEXUS
+BEGIN DATA;
+DIMENSIONS NTAX=2 NCHAR=1;
+FORMAT DATATYPE=STANDARD SYMBOLS="12";
+CHARLABELS 'body size';
+STATELABELS 1 small large;
+MATRIX
+A 1
+B 2;
+END;`;
+    const r = parseNexusMatrix(nx);
+    expect(r.characters).toHaveLength(1);
+    expect(r.characters[0].name).toBe('body size');
+  });
+
+  it('reads the numbered CHARLABELS pairs its own continuous export writes', () => {
+    const nx = `#NEXUS
+BEGIN DATA;
+DIMENSIONS NTAX=3 NCHAR=2;
+FORMAT DATATYPE=CONTINUOUS MISSING=?;
+CHARLABELS 1 'body size' 2 'leg length';
+MATRIX
+A 1 2
+B 2 3
+C 3 4;
+END;`;
+    const r = parseNexusMatrix(nx);
+    expect(r.characters.map((c) => c.name)).toEqual(['body size', 'leg length']);
+  });
+
+  it('leads with the real reason when only a DNA matrix is present', () => {
+    const nx = `#NEXUS
+BEGIN DATA;
+DIMENSIONS NTAX=2 NCHAR=4;
+FORMAT DATATYPE=DNA;
+MATRIX
+A ACGT
+B ACGT;
+END;`;
+    const r = parseNexusFile(nx, 'dna');
+    expect(r.projects).toEqual([]);
+    expect(r.issues[0]).toMatch(/DNA|序列/);
+  });
+
+  it('attaches a character matrix to every tree, not only the first', () => {
+    const nx = `#NEXUS
+BEGIN DATA;
+DIMENSIONS NTAX=2 NCHAR=1;
+FORMAT DATATYPE=STANDARD SYMBOLS="12";
+CHARLABELS 'trait';
+STATELABELS 1 x y;
+MATRIX
+A 1
+B 2;
+END;
+BEGIN TREES;
+TREE t1 = (A,B)R;
+TREE t2 = (A,B)S;
+END;`;
+    const { projects, issues } = parseNexusTrees(nx, 'multi');
+    expect(projects).toHaveLength(2);
+    for (const p of projects) expect(p.characters).toHaveLength(1);
+    expect(issues.join(' ')).toMatch(/2\/2 棵树|2\/2 trees/);
+  });
+
+  it('does not warn "treated as unrooted" for a trifurcate tree the file declared [&R]', () => {
+    const { projects, issues } = parseNexusTrees(
+      '#NEXUS\nBEGIN TREES;\nTREE t = [&R] (A,B,C);\nEND;',
+      't',
+    );
+    const root = projects[0].nodes[projects[0].rootId];
+    expect(root.meta?.rooted).toBe(true);
+    expect(issues.join(' ')).not.toMatch(/三歧|trifurcate/);
+  });
+
+  it('turns underscores in TRANSLATE names into spaces, like inline Newick labels', () => {
+    const p = parseNexus(
+      "#NEXUS\nBEGIN TREES;\nTRANSLATE 1 Homo_sapiens, 2 Pan;\nTREE t = (1,2);\nEND;",
+      't',
+    );
+    expect(
+      Object.values(p.nodes)
+        .filter((n) => n.childrenIds.length === 0)
+        .map((n) => n.label)
+        .sort(),
+    ).toEqual(['Homo sapiens', 'Pan']);
   });
 });

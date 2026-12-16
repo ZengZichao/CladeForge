@@ -1,6 +1,7 @@
 // AI-PROVENANCE: AI-assisted changes to this file are itemised in docs/AI_PROVENANCE.md.
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 import { buildSVG, exportSVGString } from './exportImage';
+import { changeLanguage } from '../ui/i18n';
 import { createEmptyProject, createSampleProject } from '../model/sampleTree';
 import { addChildren } from '../model/treeOps';
 import { serializeProject, parseProject } from './projectIO';
@@ -14,6 +15,14 @@ import {
   timeAxisTextBoxes,
 } from '../canvas/eventBadgeLayout';
 import type { LayoutType, Project } from '../model/types';
+
+// The legend text is read from the active catalogue, which i18n resolves from
+// the host locale at import time. Pin it: the assertions below quote Chinese
+// strings, and a machine or CI runner with an English locale would otherwise
+// render `Character: …` and fail for a reason that is not a defect.
+beforeAll(() => {
+  changeLanguage('zh');
+});
 
 describe('exportImage', () => {
   it('builds a self-contained SVG with positive dimensions', () => {

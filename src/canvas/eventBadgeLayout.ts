@@ -32,6 +32,7 @@
 import { computeLayout, type LayoutResult } from '../layout/autoLayout';
 import { ERA_LANE_HEIGHT, planEraOverlay, type EraLevel } from '../layout/timescale';
 import { EVENT_BADGE_RADIUS, eventBadgeExtent } from '../model/events';
+import { currentLanguage } from '../ui/i18n';
 import {
   resolveBranchStyle,
   resolveNodeStyle,
@@ -615,7 +616,11 @@ const nodeCountCache = new WeakMap<Project, number>();
 const lastPlanByOptions = new Map<string, CanvasCollisionPlan | null>();
 
 function optionKey(opts: AxisOverlayOptions): string {
-  return `${opts.showEras ? 1 : 0}:${opts.eraLevel}`;
+  // The axis boxes are measured from LOCALISED era / period text, so the
+  // cached plan is only valid for the language it was built in: without this
+  // a language switch kept the previous language's text widths and the labels
+  // dodged boxes that no longer exist.
+  return `${opts.showEras ? 1 : 0}:${opts.eraLevel}:${currentLanguage()}`;
 }
 
 function nodeCount(project: Project): number {

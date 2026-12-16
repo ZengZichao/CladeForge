@@ -93,14 +93,16 @@ export function readTextFileNative(path: string, maxBytes?: number): Promise<str
 /**
  * Modification time (ms since epoch) of a scoped path, or null. The frontend
  * half of the external-modification guard on in-place saves (M12).
+ *
+ * Errors are NOT folded into `null` (review L4). `null` has exactly one meaning
+ * — "there is no file on disk", which the Rust command answers explicitly — and a
+ * permission or I/O failure is a third state. Reporting that third state as
+ * "no mtime recorded" made the save guard skip its question and overwrite the
+ * file in silence, so the distinction is left to the caller.
  */
 export async function statFileMtimeNative(path: string): Promise<number | null> {
   if (!isTauri()) return null;
-  try {
-    return await invoke<number | null>('stat_file_mtime', { path: assertNativePath(path) });
-  } catch {
-    return null;
-  }
+  return invoke<number | null>('stat_file_mtime', { path: assertNativePath(path) });
 }
 
 /**

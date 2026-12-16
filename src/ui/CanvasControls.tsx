@@ -9,11 +9,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { FrameIcon, MagnifyingGlassIcon, PlusIcon, MinusIcon, Crosshair2Icon } from '@radix-ui/react-icons';
 import { useStore } from '../model/store';
 import { isImeComposing } from './imeGuard';
-import { nodeMatchesSearch } from './nodeSearch';
+import { isHiddenByCollapse, nodeMatchesSearch } from './nodeSearch';
 import { S, tr } from './strings';
 
 function NodeSearch() {
-  const nodes = useStore((s) => s.project.nodes);
+  const project = useStore((s) => s.project);
+  const nodes = project.nodes;
   const select = useStore((s) => s.select);
   const focusNode = useStore((s) => s.focusNode);
   // GUI-B OBS-03: the query lives in the store so TreeCanvas can highlight its
@@ -27,10 +28,15 @@ function NodeSearch() {
   useEffect(() => () => setSearchQuery(''), [setSearchQuery]);
 
   // Supports `type:leaf` / `type:internal` filters alongside label matching;
-  // the same matcher draws the highlight (see ui/nodeSearch.ts).
+  // the same matcher draws the highlight (see ui/nodeSearch.ts). Nodes hidden
+  // inside a collapsed subtree are excluded so the count, the highlight and the
+  // Enter target always describe the same set.
   const matches = useMemo(
-    () => Object.values(nodes).filter((n) => nodeMatchesSearch(n, q)).map((n) => n.id),
-    [q, nodes],
+    () =>
+      Object.values(nodes)
+        .filter((n) => nodeMatchesSearch(n, q) && !isHiddenByCollapse(project, n))
+        .map((n) => n.id),
+    [q, nodes, project],
   );
 
   const focusAt = (i: number) => {

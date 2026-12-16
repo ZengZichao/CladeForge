@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { parseNexml, serializeNexml } from './nexml';
+import { parseNewick } from './newick';
+import { DEFAULT_EDGE_STYLE } from '../model/types';
 import type { Project } from '../model/types';
 
 /**
@@ -271,5 +273,43 @@ describe('NeXML namespace-prefix-independent import (CF-B-008)', () => {
   it('still rejects malformed XML through parsererror detection', () => {
     expect(() => parseNexml('<nex:nexml xmlns:nex="http://www.nexml.org/2009"><nex:otus></nex:nexml>', 'broken'))
       .toThrow(/NeXML 解析失败/);
+  });
+});
+
+describe('review fixes (2026-12-15)', () => {
+  function twoTipProject(): Project {
+    const project = parseNewick('(A,B)R;', 't');
+    return project;
+  }
+
+  it('keeps the support value of a labelled internal node', () => {
+    const project = twoTipProject();
+    const root = project.nodes[project.rootId];
+    root.label = 'Clade X';
+    root.support = 0.95;
+    const back = onlyProject(serializeNexml(project));
+    const clade = Object.values(back.nodes).find((n) => n.label === 'Clade X');
+    expect(clade?.support).toBe(0.95);
+  });
+
+  it('reads exported custom edges back instead of dropping them silently', () => {
+    const project = twoTipProject();
+    const tips = Object.values(project.nodes).filter((n) => n.childrenIds.length === 0);
+    project.customEdges.push({
+      id: 'ce1',
+      sourceId: tips[0].id,
+      targetId: tips[1].id,
+      style: { ...DEFAULT_EDGE_STYLE },
+      kind: 'hgt',
+      label: 'transfer',
+      note: 'horizontal transfer event',
+    });
+    const back = onlyProject(serializeNexml(project));
+    expect(back.customEdges).toHaveLength(1);
+    expect(back.customEdges[0]).toMatchObject({
+      kind: 'hgt',
+      label: 'transfer',
+      note: 'horizontal transfer event',
+    });
   });
 });

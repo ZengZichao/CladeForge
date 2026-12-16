@@ -33,6 +33,7 @@ import { StandardWorkspace } from '../ui/StandardWorkspace';
 // OP-17: the drag interaction now lives in ONE place, shared with the standard
 // workspace; only the remembered width bounds differ between the two.
 import { ResizeHandle } from '../ui/ResizeHandle';
+import { effectiveViewportWidth, useEffectiveViewportWidth } from '../ui/viewportWidth';
 
 const LS_RECON_LEFT_WIDTH = 'cladeforge:reconLeftWidth';
 const LS_RECON_RIGHT_WIDTH = 'cladeforge:reconRightWidth';
@@ -51,7 +52,8 @@ const MID = WINDOW_BREAKPOINTS.medium;
 const FULL_NARROW = WINDOW_BREAKPOINTS.narrow;
 
 function clampReconPanel(w: number): number {
-  const vw = typeof window === 'undefined' ? 1280 : window.innerWidth;
+  // Effective width (unzoomed window / UI scale) — see ui/viewportWidth.ts.
+  const vw = effectiveViewportWidth();
   const cap = Math.max(RECON_MIN_PANEL, Math.min(RECON_MAX_PANEL, Math.floor(vw / 3)));
   return Math.max(RECON_MIN_PANEL, Math.min(cap, w));
 }
@@ -99,7 +101,9 @@ export function ReconWorkspace({
   // side panels, same mouse gestures as 标准视图. 协调映射编辑 / 协调嵌套预览
   // render the coordination canvas below (side-by-side / embedded respectively).
   const reconEditTarget = useStore((s) => s.reconEditTarget);
-  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
+  // Effective width (unzoomed window / UI scale): a 1440 px window at 130 % has
+  // ~1108 px of room, and the raw `innerWidth` kept the wide layout on.
+  const windowWidth = useEffectiveViewportWidth();
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
 
@@ -111,12 +115,6 @@ export function ReconWorkspace({
       setRightDrawerOpen(true);
     }
   }, [geneSelection.length, speciesSelection.length, windowWidth]);
-
-  useEffect(() => {
-    const onResize = () => setWindowWidth(window.innerWidth);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
 
   useEffect(() => {
     try { localStorage.setItem(LS_RECON_LEFT_WIDTH, String(leftWidth)); } catch { /* ignore */ }

@@ -53,11 +53,16 @@ vi.mock('../io/fileActions', () => ({
 }));
 
 import { buildFileMenuItems, buildRecentItems, buildExportMenuItems, itemByLabel } from './fileMenu';
-import { S } from './strings';
+import { S, setLanguage } from './strings';
 import { DEFAULT_NEXUS_OPTIONS } from '../io/nexus';
 import { useStore } from '../model/store';
 import { createEmptyProject } from '../model/sampleTree';
 import type { DropdownItem } from './Dropdown';
+
+// The default UI language follows the OS/browser locale, so a Chinese-locale
+// machine used to fail these label assertions even though the menu was correct.
+// Pin the catalogue this file asserts against; production behaviour is untouched.
+setLanguage('en');
 import type { RecentEntry } from '../io/recent';
 
 /** The synthetic event a real `<button onClick>` handler receives. */

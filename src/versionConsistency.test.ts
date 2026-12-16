@@ -26,4 +26,26 @@ describe('release metadata', () => {
     // CFF wants a BARE version: no "v" prefix, matching the other three files.
     expect(citation).toBe(pkg);
   });
+
+  // The four files above were only half the record: both lockfiles also carry a
+  // version, and both had been left at 0.3.1 while everything else said 0.4.0.
+  // A stale `Cargo.lock` is worse than cosmetic — `cargo build --locked` (the
+  // flag a reproducible release wants) fails outright with "the lock file needs
+  // to be updated", and `tauri build` silently rewrites the file instead, so the
+  // committed lock was not the lock the installer was built from (review H1/M9).
+  it('keeps both lockfiles on the declared version', () => {
+    const pkg = versionOf('package.json', /"version":\s*"([^"]+)"/);
+
+    const npmLock = JSON.parse(readFileSync(`${root}/package-lock.json`, 'utf-8')) as {
+      version?: string;
+      packages?: Record<string, { version?: string }>;
+    };
+    expect(npmLock.version, 'package-lock.json top-level version').toBe(pkg);
+    expect(npmLock.packages?.['']?.version, 'package-lock.json packages[""].version').toBe(pkg);
+
+    const cargoLock = readFileSync(`${root}/src-tauri/Cargo.lock`, 'utf-8');
+    const entry = /\[\[package\]\]\nname = "cladeforge"\nversion = "([^"]+)"/.exec(cargoLock);
+    expect(entry, 'no cladeforge [[package]] block in src-tauri/Cargo.lock').not.toBeNull();
+    expect(entry![1], 'src-tauri/Cargo.lock cladeforge version').toBe(pkg);
+  });
 });

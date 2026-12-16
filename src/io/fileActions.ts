@@ -305,8 +305,15 @@ const sourceMtimes = new Map<string, number>();
 
 async function recordSourceMtime(path: string | undefined): Promise<void> {
   if (!path || !isTauri()) return;
-  const mtime = await statFileMtimeNative(path);
-  if (mtime !== null) sourceMtimes.set(path, mtime);
+  try {
+    const mtime = await statFileMtimeNative(path);
+    if (mtime !== null) sourceMtimes.set(path, mtime);
+  } catch {
+    // Opening must not fail because the mtime could not be read. Without a
+    // baseline the guard cannot claim "unchanged", so the next in-place save
+    // asks instead of trusting the file (review L4).
+    sourceMtimes.delete(path);
+  }
 }
 
 function reportError(prefix: string, e: unknown): void {
@@ -588,18 +595,40 @@ async function saveProject(): Promise<SaveProjectOutcome> {
       // overwritten — the write becomes a question. Files opened before this
       // feature (no recorded mtime) save straight through, so there are no
       // false positives.
+      //
+      // A failed stat is NOT "unchanged" (review L4). `null` means the file is
+      // no longer on disk, and a thrown error means we could not find out; both
+      // used to be read as "skip the check" and the guard silently stopped
+      // protecting the file. Now they ask, just like a detected change.
       const known = sourceMtimes.get(target);
       if (known !== undefined) {
-        const current = await statFileMtimeNative(target);
-        if (current !== null && current !== known) {
+        let current: number | null;
+        let unreadable = false;
+        try {
+          current = await statFileMtimeNative(target);
+        } catch {
+          current = null;
+          unreadable = true;
+        }
+        if (unreadable || current === null || current !== known) {
           const proceed = await new Promise<boolean>((resolve) => {
             requestConfirm({
               key: 'save-overwrite-external-change',
               title: tr('文件已在磁盘上被修改', 'The file changed on disk'),
-              message: tr(
-                `「${target}」在本应用之外被修改过（例如同事或脚本改写了它）。仍然保存会覆盖那份修改（可先用「文件 › 打开项目」查看）。`,
-                `"${target}" was modified outside this app (e.g. by a colleague or a script). Saving now overwrites that version (use File › Open project to inspect it first).`,
-              ),
+              message: unreadable
+                ? tr(
+                    `无法读取「${target}」的修改时间（权限或磁盘错误），所以无法确认它是否被外部修改。仍然保存会覆盖磁盘上的版本。`,
+                    `Could not read the modification time of "${target}" (a permission or I/O error), so an external edit cannot be ruled out. Saving now overwrites the version on disk.`,
+                  )
+                : current === null
+                  ? tr(
+                      `「${target}」已不在磁盘上（可能被移动或删除）。仍然保存会重新创建它。`,
+                      `"${target}" is no longer on disk (it may have been moved or deleted). Saving now recreates it.`,
+                    )
+                  : tr(
+                      `「${target}」在本应用之外被修改过（例如同事或脚本改写了它）。仍然保存会覆盖那份修改（可先用「文件 › 打开项目」查看）。`,
+                      `"${target}" was modified outside this app (e.g. by a colleague or a script). Saving now overwrites that version (use File › Open project to inspect it first).`,
+                    ),
               confirmLabel: tr('仍然保存', 'Save anyway'),
               danger: true,
               onConfirm: () => resolve(true),

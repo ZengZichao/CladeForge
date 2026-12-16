@@ -271,8 +271,15 @@ export function lossesAlongSpeciesPath(
   }
   // Lateral: drop siblings climbing to the MRCA (the junctions strictly
   // between `from` and the MRCA — `upBranches[0]` is `from` itself) and again
-  // descending to `to`.
+  // descending to `to`. The MRCA is a junction the lineage passes THROUGH (it
+  // is neither endpoint), so it drops its own unused branches too: m−2, since
+  // the up and down sides are both used.
   for (let i = 1; i < path.upBranches.length; i += 1) addFork(path.upBranches[i]);
+  const mrcaNode = species.nodes[path.mrca];
+  if (mrcaNode && mrcaNode.childrenIds.length > 2) {
+    const extra = mrcaNode.childrenIds.length - 2;
+    out.set(path.mrca, (out.get(path.mrca) ?? 0) + extra);
+  }
   walkDown(path.mrca, path.to);
   return out;
 }

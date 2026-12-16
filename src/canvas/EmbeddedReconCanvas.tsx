@@ -42,6 +42,7 @@ import {
   type EmbeddedTransferArc,
 } from '../layout/embeddedRecon';
 import { S, tr } from '../ui/strings';
+import { useWheel } from './usePanZoom';
 import { useAltHeld } from './ReconPane';
 import { prFamilyVar } from './phyloTheme';
 import { useStore } from '../model/store';
@@ -217,7 +218,7 @@ export function EmbeddedReconCanvas({
   }, [finishGesture]);
 
   const onWheel = useCallback(
-    (e: React.WheelEvent) => {
+    (e: WheelEvent) => {
       e.preventDefault();
       const el = svgBoxRef.current;
       if (!el) return;
@@ -251,6 +252,10 @@ export function EmbeddedReconCanvas({
     },
     [scheduleCommit, finishGesture],
   );
+  // React's `onWheel` is passive, so its preventDefault did nothing and a
+  // Ctrl/⌘+wheel also zoomed the page. Same non-passive listener as the main
+  // canvas.
+  useWheel(svgBoxRef, onWheel);
 
   const bgDown = (e: React.PointerEvent) => {
     if ((e.target as Element | null)?.closest('[data-node-id],[data-tube-id]')) return;
@@ -499,7 +504,6 @@ export function EmbeddedReconCanvas({
       <div
         className="recon-embedded-svg"
         ref={svgBoxRef}
-        onWheel={onWheel}
         onPointerDown={bgDown}
         onPointerMove={bgMove}
         onPointerUp={bgUp}

@@ -27,6 +27,7 @@ import {
   type DtlSolveResult,
 } from './dtl';
 import type { TipMapping } from './reconciliation';
+import { scenarioSummary } from './reconciliation';
 
 /**
  * Wrap a parsed standalone document as an embedded gene tree. The doc is
@@ -321,24 +322,64 @@ export function solveDtlWithPolytomies(
     const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
     return { min, mean, max };
   };
-  const counts = {
+  const polytomySummaryCounts = {
     speciation: stats('speciation'),
     duplication: stats('duplication'),
     transfer: stats('transfer'),
     losses: stats('losses'),
   };
   const sensitive =
-    counts.speciation.min !== counts.speciation.max ||
-    counts.duplication.min !== counts.duplication.max ||
-    counts.transfer.min !== counts.transfer.max ||
-    counts.losses.min !== counts.losses.max;
+    polytomySummaryCounts.speciation.min !== polytomySummaryCounts.speciation.max ||
+    polytomySummaryCounts.duplication.min !== polytomySummaryCounts.duplication.max ||
+    polytomySummaryCounts.transfer.min !== polytomySummaryCounts.transfer.max ||
+    polytomySummaryCounts.losses.min !== polytomySummaryCounts.losses.max;
+  // The representative was solved on a binary RESOLUTION: its joiner ids do not
+  // exist in the document the panel will apply it to, so reporting that cost
+  // made the panel and the applied document disagree. Collapse it onto the
+  // original polytomy first, then quote the document's own (edge-wise) price.
+  const normalizedRepresentative = normalizePolytomyScenario(
+    species,
+    gene,
+    representative,
+    costs,
+  );
   const polytomySummary: PolytomySolveSummary = {
-    scenario: representative,
+    scenario: normalizedRepresentative,
     replicates: perReplicate.length,
-    counts,
+    counts: polytomySummaryCounts,
     sensitive,
   };
-  return { scenario: representative, polytomySummary };
+  return { scenario: normalizedRepresentative, polytomySummary };
+}
+
+/**
+ * Collapse a scenario solved on a random binary resolution onto the ORIGINAL
+ * (polytomous) gene document. Joiner nodes are dropped; the remaining rows are
+ * priced with the same `scenarioSummary` the applied document uses, so the
+ * panel's cost/event counts and the written assumptions can no longer drift.
+ */
+function normalizePolytomyScenario(
+  species: Project,
+  gene: Project,
+  scenario: DtlScenario,
+  costs: ReconCosts,
+): DtlScenario {
+  const ass = dtlScenarioToAssumptions(species, gene, scenario);
+  const summary = scenarioSummary(gene, ass, costs);
+  const keep = (id: NodeId): boolean => Boolean(gene.nodes[id]);
+  return {
+    ...scenario,
+    cost: summary.cost + scenario.rootFees,
+    events: Object.fromEntries(
+      Object.entries(scenario.events).filter(([id]) => keep(id)),
+    ) as DtlScenario['events'],
+    placements: Object.fromEntries(
+      Object.entries(scenario.placements).filter(([id]) => keep(id)),
+    ) as DtlScenario['placements'],
+    totalLosses: summary.losses,
+    lossMarks: scenario.lossMarks.filter((m) => keep(m.geneNode)),
+    ambiguous: scenario.ambiguous.filter((a) => keep(a.nodeId)),
+  };
 }
 
 // --- gene-tree reroot -----------------------------------------------------------

@@ -10,12 +10,20 @@
 //   * hypothesis layers → <meta> inside <otus>
 //   * character state assignments → standard <characters>/<matrix> cells
 //
-// Writing only (reading NeXML is a separate work item and is not claimed).
+// Writing and reading: the reader restores trees, characters, events, layers,
+// provenance and custom edges from the annotations this writer emits.
 
 import { tr } from '../ui/strings';
-import type { Character, NodeId, Project, TreeNode } from '../model/types';
-import { DEFAULT_CANVAS, DEFAULT_LAYOUT, PROJECT_VERSION, defaultStyleDefaults } from '../model/types';
+import type { Character, CustomEdgeKind, NodeId, Project, TreeNode } from '../model/types';
+import {
+  DEFAULT_CANVAS,
+  DEFAULT_EDGE_STYLE,
+  DEFAULT_LAYOUT,
+  PROJECT_VERSION,
+  defaultStyleDefaults,
+} from '../model/types';
 import { defaultLayers } from '../model/layers';
+import { newId } from '../model/treeOps';
 
 function xmlEscape(s: string): string {
   return s
@@ -143,7 +151,11 @@ export function serializeNexml(project: Project, notes?: string[]): string {
     if (!n) continue;
     const nid = nodeIdOf.get(id) as string;
     const labelAttr = n.label ? ` label="${xmlEscape(n.label)}"` : '';
-    const supportAttr = typeof n.support === 'number' && !n.label ? ` support="${n.support}"` : '';
+    // Support is a property of the NODE, not of its label: a named internal
+    // node (e.g. a clade the user labelled) keeps its support value too. The
+    // reader has always accepted `support` alongside `label`, so excluding
+    // labelled nodes here made the export lose data the import understood.
+    const supportAttr = typeof n.support === 'number' ? ` support="${n.support}"` : '';
     const otuAttr = otuId.has(id) ? ` otu="${otuId.get(id)}"` : '';
     lines.push(`      <node id="${nid}"${labelAttr}${supportAttr}${otuAttr}/>`);
   }
@@ -211,6 +223,8 @@ interface ParsedTree {
   rootIndex: number;
   /** Tree-level event annotations keyed by child node index. */
   eventsByNode: Map<number, unknown[]>;
+  /** `<rootedge>` records that carry a `cladeforge:custom-edge` meta. */
+  customEdges: { source: string; target: string; data: Record<string, unknown> }[];
 }
 
 /** XML prefixes are aliases: compare the local name, not `tagName`. */
@@ -435,6 +449,21 @@ function parseTrees(xml: Document, namespaceURI: string | null): { trees: Parsed
         ...(edgeLengths.has(id) ? { branchLength: edgeLengths.get(id) as number } : {}),
       } as TreeNode;
     });
+    // Custom (net-like) edges are written as <rootedge> carrying a
+    // cladeforge:custom-edge meta. Collect them so the import can restore the
+    // annotation instead of silently dropping it.
+    const customEdges: ParsedTree['customEdges'] = [];
+    for (const re of descendants(treeEl, 'rootedge', namespaceURI)) {
+      const src = attr(re, 'source');
+      const tgt = attr(re, 'target');
+      if (!src || !tgt) continue;
+      for (const m of metaChildren(re, 'cladeforge:custom-edge', namespaceURI)) {
+        const v = parseJsonMeta(m);
+        if (v && typeof v === 'object') {
+          customEdges.push({ source: src, target: tgt, data: v as Record<string, unknown> });
+        }
+      }
+    }
     trees.push({
       nodes,
       rootIndex: indexById.get(rootId) ?? 0,
@@ -443,6 +472,7 @@ function parseTrees(xml: Document, namespaceURI: string | null): { trees: Parsed
           .map((id, i) => [i, raws.get(id)!.events] as const)
           .filter(([, ev]) => ev.length > 0),
       ),
+      customEdges,
     });
   }
   return { trees, nodeErrors };
@@ -528,6 +558,40 @@ export function parseNexml(text: string, name: string): NexmlParseResult {
     };
     if (layers.length > 0) project.layers = layers;
     if (provenance) project.provenance = provenance;
+
+    // Restore custom (net-like) edges. The exported XML carries the meaning
+    // (kind / label / note) but not the drawing style, so the default edge
+    // style is used — losing a line colour is better than losing the hypothesis.
+    const CUSTOM_EDGE_KINDS: readonly CustomEdgeKind[] = [
+      'hgt',
+      'hybridization',
+      'symbiosis',
+      'recombination',
+      'association',
+    ];
+    for (const ce of tree.customEdges) {
+      const sourceId = idMap.get(ce.source);
+      const targetId = idMap.get(ce.target);
+      if (!sourceId || !targetId) {
+        issues.push(
+          tr(
+            '自定义连线引用了不存在的节点，已跳过',
+            'A custom edge references a node that is not in the tree; skipped',
+          ),
+        );
+        continue;
+      }
+      const kind = CUSTOM_EDGE_KINDS.find((k) => k === ce.data.kind);
+      project.customEdges.push({
+        id: newId(),
+        sourceId,
+        targetId,
+        style: { ...DEFAULT_EDGE_STYLE },
+        ...(kind ? { kind } : {}),
+        ...(typeof ce.data.label === 'string' && ce.data.label ? { label: ce.data.label } : {}),
+        ...(typeof ce.data.note === 'string' && ce.data.note ? { note: ce.data.note } : {}),
+      });
+    }
 
     // Characters: turn otu refs into node state assignments.
     for (const pc of parsedChars) {

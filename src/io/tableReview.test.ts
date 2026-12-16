@@ -93,3 +93,30 @@ describe('review: the blank template escapes names too (B6)', () => {
     expect(rows).toEqual(['taxon,"body size, mm"', '"Alpha, sp"', 'Beta']);
   });
 });
+
+describe('review fixes (2026-12-15)', () => {
+  type ValueBag = { __values?: Map<string, number> };
+
+  it('reports repeated row labels instead of overwriting them silently', () => {
+    const r = importMatrixTable('taxon,a\nA,1\nA,2\nB,2', 't');
+    expect(r.issues.join(' ')).toMatch(/出现了多次/);
+    // The surviving value is still the last row; what changed is that the user
+    // is now told the first observation was overwritten.
+    expect((r.characters[0] as typeof r.characters[0] & ValueBag).__values?.get('A')).toBe(2);
+  });
+
+  it('reads a three-digit comma group as a thousands separator', () => {
+    const r = importMatrixTable('taxon;length\nA;1,234\nB;2,5\nC;3,000', 't');
+    const values = (r.characters[0] as typeof r.characters[0] & ValueBag).__values;
+    expect(values?.get('A')).toBe(1234);
+    expect(values?.get('B')).toBe(2.5);
+    expect(values?.get('C')).toBe(3000);
+    expect(r.issues.join(' ')).toMatch(/千分位/);
+  });
+
+  it('says a fully empty column has no observations, not "one state"', () => {
+    const r = importMatrixTable('taxon,a,b\nA,,1\nB,,2', 't');
+    expect(r.issues.join(' ')).toMatch(/没有任何观测值/);
+    expect(r.issues.join(' ')).not.toMatch(/只观测到一个状态/);
+  });
+});
