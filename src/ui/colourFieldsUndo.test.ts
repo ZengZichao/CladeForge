@@ -11,9 +11,9 @@
  * panels a user drags through when styling a figure.
  *
  * These tests drive the REAL panels: a 30-frame drag plus the pointer release must
- * leave exactly one undo step behind, carrying the final colour. A source scan backs
- * the behavioural check, because a raw input in markup the tests never open would
- * otherwise pass silently.
+ * leave exactly one undo step behind, carrying the final colour. The last test
+ * renders both panels and inspects every colour input they mount, so a raw input
+ * reintroduced in the markup has to show up as an unbuffered control in the DOM.
  *
  * (`createElement` rather than JSX: vitest's `include` pattern covers `src/` files
  * ending in `.test.ts` only, so a `.tsx` test file is never collected.)
@@ -21,8 +21,6 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { CharacterPanel } from './CharacterPanel';
 import { TimePanel } from './TimePanel';
 import { useStore } from '../model/store';
@@ -224,16 +222,55 @@ describe('every colour picker commits one undo step', () => {
     expect(s().project.environmentalEvents.find((e) => e.id === eventId)!.color).toBe(SWATCH);
   });
 
-  it('no panel renders a raw colour input any more (the flood cannot come back)', () => {
-    for (const file of ['CharacterPanel.tsx', 'TimePanel.tsx']) {
-      const src = readFileSync(join(__dirname, file), 'utf8');
-      // Comments are stripped first: the notes explaining why a raw input is
-      // forbidden quote that very markup, and must not read as the defect.
-      const code = src
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/^\s*\/\/.*$/gm, '');
-      expect(code, `${file} routes colours through the buffered field`).toMatch(/ColorField/);
-      expect(code, `${file} has no raw colour input`).not.toMatch(/type=["']color["']/);
+  it('every colour input the two panels render is the buffered ColorField', () => {
+    // The rendered DOM is the contract: a colour input that is NOT inside a
+    // `div.color-field` (and therefore has no paired hex editor and no release
+    // to flush on) is a raw input — the flood back in another panel.
+    const buffered = (input: HTMLInputElement): boolean => {
+      const wrapper = input.closest('.color-field');
+      if (!wrapper) return false;
+      const hex = wrapper.querySelector('input.color-hex') as HTMLInputElement | null;
+      return !!hex && hex !== input && !!input.getAttribute('aria-label');
+    };
+
+    // 性状: the state swatches (one per declared state) and the gradient ends.
+    const { project } = projectWithCharacters('c4-noraw');
+    s().loadProject(project);
+    mount(createElement(CharacterPanel, { onOpenMatrix: () => {} }));
+    openCharacterEditor(0);
+    const stateSwatches = colorInputs();
+    expect(stateSwatches.length, 'one swatch per declared state').toBe(2);
+    for (const input of stateSwatches) expect(buffered(input)).toBe(true);
+
+    // And they ARE buffered: one picker frame reaches the store only on release
+    // (a raw `onChange={apply}` would commit on the very first frame).
+    const before = stepCount();
+    dragTo(stateSwatches[0], SWATCH);
+    expect(stepCount(), 'no commit while the drag is in flight').toBe(before);
+    fire(stateSwatches[0], 'pointerup');
+    expect(stepCount(), 'the release commits exactly once').toBe(before + 1);
+
+    openCharacterEditor(1);
+    const gradientEnds = colorInputs();
+    expect(gradientEnds.length, 'low + high gradient ends').toBe(2);
+    for (const input of gradientEnds) expect(buffered(input)).toBe(true);
+
+    // 时间: the environmental-event colour, in its collapsed-by-default section.
+    const dated = datedProjectWithEvent('c4-noraw-time');
+    cleanup();
+    act(() => s().loadProject(dated.project));
+    mount(createElement(TimePanel));
+    // Every section opens, so a colour field in any other section is inspected
+    // too instead of being skipped for being out of sight.
+    for (const toggle of Array.from(host!.querySelectorAll('button.section-toggle'))) {
+      if (toggle.getAttribute('aria-expanded') === 'false') {
+        act(() => {
+          toggle.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+      }
     }
+    const timeSwatches = colorInputs();
+    expect(timeSwatches.length, 'the environmental event row').toBeGreaterThan(0);
+    for (const input of timeSwatches) expect(buffered(input)).toBe(true);
   });
 });

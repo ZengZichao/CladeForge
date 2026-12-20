@@ -5,8 +5,27 @@
 This project was developed with the assistance of generative-AI tools. The tools
 used, the underlying LLMs and what they were used for are listed below. Every
 AI-generated change was reviewed and tested by the author, who takes full
-responsibility for it. Source files that received AI-assisted changes carry a
-one-line `AI-PROVENANCE` marker in their header.
+responsibility for it.
+
+## Source-file marker convention
+
+Source files that were substantially written or rewritten with AI assistance
+carry a one-line `AI-PROVENANCE` marker in their header. The marker is a
+provenance signal, not an exhaustive per-file audit:
+
+- A file without the marker may still have received AI-assisted edits (a small
+  fix, a review response, a test addition). Its absence does not mean "no AI
+  involvement".
+- The marker may remain on a file that was later edited mainly by hand.
+- The authoritative record is this document and the statement that AI tools
+  were used across the project, not the marker. The list of tools and models is
+  a union of the environments used, not a claim that any one tool wrote any one
+  file or sentence.
+
+This is deliberately weaker than "every file carries a marker": the latter was
+false (roughly two thirds of the source files carry one), and inventing markers
+for files that were not substantially AI-written would make the signal less
+truthful, not more complete.
 
 ## AI tools used
 

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { useStore, isReconActive, hasActiveGeneTree, persistedProject } from './store';
 import { makeGeneTreeEntry } from './geneTrees';
-import { IDENTITY_VIEW } from './types';
+import { DEFAULT_VIEW } from './types';
 import { createEmptyProject, createLargeTreeSample } from './sampleTree';
 import { addChildren, deleteNode, moveNode } from './treeOps';
 import { changeLanguage, currentLanguage } from '../ui/i18n';
@@ -437,7 +437,7 @@ describe('newProject shares loadProject’s reset set', () => {
     expect(after.reconMode).toBe(false);
     expect(after.activeGeneTreeId).toBeNull();
     expect(after.geneSelection).toEqual([]);
-    expect(after.view).toEqual(IDENTITY_VIEW);
+    expect(after.view).toEqual(DEFAULT_VIEW);
     expect(after.project.rootId).toBeTruthy();
     expect(after.past).toEqual([]);
   });

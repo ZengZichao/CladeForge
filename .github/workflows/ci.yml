@@ -158,10 +158,15 @@ jobs:
           # The action installs a toolchain WITHOUT clippy unless it is asked for
           # as a component, and `cargo clippy` then fails with "no such command:
           # clippy" — a green job would have silently skipped the lint gate.
-          components: clippy
+          components: clippy, rustfmt
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      # Formatting gate (review L6): rustfmt had never been run over src-tauri,
+      # so `cargo fmt --check` is the only way to keep the tree from drifting
+      # back into a hand-formatted state. It runs before compile/test because it
+      # is the cheapest failure and reports the exact file/line to fix.
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
       # No `npm ci && npm run build` here: `tauri::generate_context!` embeds
       # `frontendDist` only for a release/`custom-protocol` build, and `cargo test`
       # does not take that path, so src-tauri compiles and its tests run without a
