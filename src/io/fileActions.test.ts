@@ -237,9 +237,11 @@ describe('export warnings use the value that actually reached the file', () => {
     expect(warning!.message).toMatch(/288 dpi/);
     const success = all.find((t) => t.kind === 'success');
     expect(success!.message).toMatch(/288 dpi/);
-    // The success toast must not repeat the requested density.
-    expect(success!.message).not.toMatch(/576 dpi/);
-    expect(messages().some((m) => m.includes('576 dpi'))).toBe(true);
+    // The success toast must not repeat the requested density. Match the bare
+    // number: the warning's wording differs by locale ("576 dpi" in Chinese,
+    // "576 to 288 dpi" in English), so the unit suffix is not a stable anchor.
+    expect(success!.message).not.toMatch(/576/);
+    expect(messages().some((m) => m.includes('576'))).toBe(true);
   });
 });
 
