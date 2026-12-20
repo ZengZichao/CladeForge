@@ -7,20 +7,18 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, createElement, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { TreeCanvas } from './TreeCanvas';
 import { Minimap } from './Minimap';
-import { fitTransformFor } from './ReconPane';
+import { ReconPane, fitTransformFor } from './ReconPane';
 import { useWheel } from './usePanZoom';
 import { getCanvasCollisionPlan } from './eventBadgeLayout';
 import { computeLayout } from '../layout/autoLayout';
 import { useStore } from '../model/store';
 import { parseNewick } from '../io/newick';
+import { DEFAULT_RECON_VIEW_OPTIONS, type NodeId, type Project } from '../model/types';
 import { CanvasControls } from '../ui/CanvasControls';
 import { isHiddenByCollapse } from '../ui/nodeSearch';
 import { changeLanguage } from '../ui/i18n';
-import type { NodeId, Project } from '../model/types';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -185,6 +183,25 @@ describe('D5: ARIA tree semantics', () => {
     act(() => s().selectMany([a.id, x.id]));
     expect(items.filter((el) => el.getAttribute('tabindex') === '0')).toHaveLength(1);
   });
+
+  it('wraps the tree in an application region that publishes the real key contract', () => {
+    const svg = mountCanvas(tree('d5-keys'));
+    const app = host!.querySelector('[role="application"]');
+    expect(app).not.toBeNull();
+    const shortcuts = app!.getAttribute('aria-keyshortcuts') ?? '';
+    // The product keeps plain arrows for nudging and Alt+arrows for navigation;
+    // the ARIA declaration must describe that, not swap it.
+    expect(shortcuts).toContain('ArrowUp');
+    expect(shortcuts).toContain('Alt+ArrowUp');
+    expect(svg.getAttribute('aria-describedby')).toBe('canvas-keyboard-help');
+    const help = document.getElementById('canvas-keyboard-help');
+    expect(help?.textContent).toMatch(/Alt\+方向键|Alt\+arrows/);
+    expect(help?.textContent).toMatch(/微调|nudge/);
+    // treeitem semantics survive the application wrapper.
+    const item = host!.querySelector('[role="treeitem"]');
+    expect(item!.getAttribute('aria-keyshortcuts')).toContain('Alt+ArrowUp');
+    expect(item!.getAttribute('aria-describedby')).toBe('canvas-keyboard-help');
+  });
 });
 
 describe('D6: the minimap is keyboard reachable', () => {
@@ -272,13 +289,39 @@ describe('D8: the wheel listeners are non-passive', () => {
     spy.mockRestore();
   });
 
-  it('neither recon canvas routes wheel through a React prop any more', () => {
-    const rootDir = join(process.cwd(), 'src');
-    for (const file of ['canvas/ReconPane.tsx', 'canvas/EmbeddedReconCanvas.tsx']) {
-      const source = readFileSync(join(rootDir, file), 'utf8');
-      expect(source, file).not.toMatch(/\sonWheel=\{/);
-      expect(source, file).toMatch(/useWheel\(svgBoxRef, onWheel\)/);
-    }
+  it('mounts the reconciliation pane with the same non-passive wheel contract', () => {
+    cleanup();
+    const project = tree('d8-recon');
+    s().loadProject(project);
+    const layout = computeLayout(project);
+    const spy = vi.spyOn(Element.prototype, 'addEventListener');
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() =>
+      root!.render(
+        createElement(ReconPane, {
+          doc: project,
+          layout,
+          transform: { tx: 0, ty: 0, scale: 1 },
+          onTransform: () => undefined,
+          onSizeChange: () => undefined,
+          onFit: () => undefined,
+          onResetZoom: () => undefined,
+          title: 'Species',
+          subtitle: '',
+          nodeCount: Object.keys(project.nodes).length,
+          ariaLabel: 'species tree',
+          options: DEFAULT_RECON_VIEW_OPTIONS,
+          side: 'species',
+        }),
+      ),
+    );
+    const call = spy.mock.calls.find(
+      (c) => c[0] === 'wheel' && (c[2] as AddEventListenerOptions | undefined)?.passive === false,
+    );
+    expect(call, 'recon pane registers wheel with { passive: false }').toBeTruthy();
+    spy.mockRestore();
   });
 });
 

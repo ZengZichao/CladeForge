@@ -106,6 +106,24 @@ function selectionRoots(project: Project, sel: NodeId[]): NodeId[] {
  */
 let lastAutoFitLoadCounter = -1;
 
+/**
+ * ID of the visually hidden keyboard instructions announced by the canvas.
+ *
+ * D5: `role="tree"` tells a screen reader that arrow keys navigate between
+ * treeitems, but this canvas deliberately keeps arrows for nudging the selected
+ * node and Alt+arrows for topological navigation. The wrapper therefore
+ * declares `role="application"` (the AT passes those keys through to the app)
+ * AND publishes the real key contract through `aria-keyshortcuts` +
+ * `aria-describedby`; the shortcuts themselves are unchanged.
+ */
+const CANVAS_KEYBOARD_HELP_ID = 'canvas-keyboard-help';
+const CANVAS_KEYBOARD_HELP = {
+  zh: '方向键微调所选节点位置（按住 Shift 每次 10 像素），Alt+方向键在父、子、兄弟节点之间导航，Delete 删除所选节点，Esc 取消。',
+  en: 'Arrow keys nudge the selected nodes (Shift moves 10 px), Alt+arrows navigate between parent, child and sibling nodes, Delete removes the selection, Esc cancels.',
+};
+const CANVAS_KEY_SHORTCUTS =
+  'ArrowUp ArrowDown ArrowLeft ArrowRight Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight Delete Escape';
+
 export function TreeCanvas() {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -1036,6 +1054,13 @@ export function TreeCanvas() {
   return (
     <div
       ref={wrapRef}
+      role="application"
+      aria-label={tr(
+        `${project.name} — 系统发育树画布`,
+        `${project.name} — phylogenetic tree canvas`,
+      )}
+      aria-describedby={CANVAS_KEYBOARD_HELP_ID}
+      aria-keyshortcuts={CANVAS_KEY_SHORTCUTS}
       style={{
         position: 'absolute',
         inset: 0,
@@ -1106,6 +1131,9 @@ export function TreeCanvas() {
         );
       }}
     >
+      <p id={CANVAS_KEYBOARD_HELP_ID} className="visually-hidden">
+        {tr(CANVAS_KEYBOARD_HELP.zh, CANVAS_KEYBOARD_HELP.en)}
+      </p>
       {dragActive && (
         <div
           style={{
@@ -1145,6 +1173,7 @@ export function TreeCanvas() {
         role="tree"
         aria-label={project.name}
         aria-multiselectable="true"
+        aria-describedby={CANVAS_KEYBOARD_HELP_ID}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

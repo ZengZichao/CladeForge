@@ -13,20 +13,24 @@
  *       small-delta trackpad pan, and MIN/MAX clamping;
  *   (d) pointer panning paints through the same coalesced path — no store or
  *       React update per pointermove, one DOM write per frame, one commit on
- *       release.
+ *       release;
+ *   (e) the hot path stays off the view subscription — the world group is
+ *       painted through a ref (zero React commits), and neither `NodeView` nor
+ *       the pointer-gesture hook re-renders when the view changes.
  *
  * (`createElement` rather than JSX: vitest only collects `src/**\/*.test.ts`.)
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, createElement, Profiler } from 'react';
+import { act, createElement, Profiler, useMemo, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { TreeCanvas } from './TreeCanvas';
+import { NodeView } from './NodeView';
+import { useCanvasGestures } from './useDrag';
+import { computeLayout } from '../layout/autoLayout';
 import { useStore } from '../model/store';
 import { parseNewick } from '../io/newick';
 import { getLiveView } from './liveView';
-import type { Project, ViewTransform } from '../model/types';
+import { DEFAULT_NODE_STYLE, type Project, type ViewTransform } from '../model/types';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -36,7 +40,7 @@ import type { Project, ViewTransform } from '../model/types';
   disconnect(): void {}
 };
 
-let host: HTMLElement | null = null;
+let host: Element | null = null;
 let root: Root | null = null;
 let commits = 0;
 
@@ -112,10 +116,6 @@ async function endBurst(): Promise<void> {
 }
 
 const live = (): ViewTransform => getLiveView(s().view);
-
-function sourceOf(relative: string): string {
-  return readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
-}
 
 describe('wheel zoom/pan is coalesced into one frame and one commit', () => {
   beforeEach(() => {
@@ -316,16 +316,110 @@ describe('pointer panning uses the coalesced view fast path', () => {
 });
 
 describe('the canvas hot path stays off the view subscription', () => {
-  it('TreeCanvas paints the world group imperatively', () => {
-    const tree = sourceOf('./TreeCanvas.tsx');
-    expect(tree).not.toMatch(/^\s*const \w+\s*=\s*useStore\(\(s\)\s*=>\s*s\.view\)/m);
-    expect(tree).toContain('viewGroupRef.current?.setAttribute');
-    expect(tree).toContain('data-role="world"');
-    expect(tree).not.toContain('transform={`translate(${view.tx}');
+  it('paints the world group imperatively: the DOM follows the view, React never does', async () => {
+    const svg = mount();
+    identity();
+    const group = worldGroup(svg);
+    expect(group, 'TreeCanvas renders one world transform group').toBeTruthy();
+    // Painted by the layout effect on mount. A `transform={…}` JSX prop would
+    // produce the same string, so the discriminator is below: a view change
+    // lands on this very node while React re-renders nothing at all.
+    expect(group.getAttribute('transform')).toBe('translate(0 0) scale(1)');
+
+    act(() => s().setView({ tx: 12, ty: -8, scale: 2 }));
+    expect(group.getAttribute('transform')).toBe('translate(12 -8) scale(2)');
+    expect(worldGroup(svg), 'the world group is not re-created').toBe(group);
+
+    // A burst repaints the same node while the store still holds the old view
+    // and the profiler counts no commit: the write cannot come from React.
+    identity();
+    commits = 0;
+    for (let i = 0; i < 5; i += 1) {
+      wheel(svg, { deltaY: -100, deltaMode: 0, clientX: 200, clientY: 150 });
+    }
+    expect(commits).toBe(0);
+    await flushFrame();
+    expect(commits).toBe(0);
+    expect(worldGroup(svg)).toBe(group);
+    expect(worldScale(svg)).toBeCloseTo(1.1 ** 5, 6);
+    expect(s().view.scale, 'the store is still behind the painted DOM').toBe(1);
+    await endBurst();
+    expect(s().view.scale).toBeCloseTo(1.1 ** 5, 6);
+  }, 20000);
+
+  it('NodeView does not subscribe to the view: a view change re-renders no node', () => {
+    cleanup();
+    const project = plainTree('wheel-nodeview');
+    s().loadProject(project);
+    const tip = Object.values(project.nodes).find((n) => n.label === 'A');
+    if (!tip) throw new Error('no tip A');
+    const pos = computeLayout(project).positions.get(tip.id);
+    if (!pos) throw new Error('no position for A');
+
+    let renders = 0;
+    // An SVG host, so the node's <g>/<circle> children render in the SVG
+    // namespace (React infers it from the container).
+    host = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() =>
+      root!.render(
+        createElement(
+          Profiler,
+          { id: 'node', onRender: () => { renders += 1; } },
+          createElement(NodeView, {
+            node: tip,
+            pos,
+            style: DEFAULT_NODE_STYLE,
+            orientation: 'LR',
+            isLeaf: true,
+            isDropTarget: false,
+            isConnectSource: false,
+            planProject: project,
+          }),
+        ),
+      ),
+    );
+    expect(renders).toBeGreaterThan(0);
+    expect(host.querySelector('[role="treeitem"]'), 'the node rendered').not.toBeNull();
+    renders = 0;
+    act(() => s().setView({ tx: 30, ty: 10, scale: 1.5 }));
+    expect(renders, 'a view change must not re-render the node').toBe(0);
   });
 
-  it('NodeView and the pointer-gesture layer do not select the view', () => {
-    expect(sourceOf('./NodeView.tsx')).not.toMatch(/useStore\(\(s\)\s*=>\s*s\.view/);
-    expect(sourceOf('./useDrag.ts')).not.toMatch(/useStore\(\(s\)\s*=>\s*s\.view/);
+  it('the pointer-gesture hook does not subscribe to the view either', () => {
+    cleanup();
+    const project = plainTree('wheel-gestures');
+    s().loadProject(project);
+
+    // The hook needs the canvas refs its handlers read; only the selectors
+    // matter here, so empty refs and no-op controls are enough.
+    function GestureProbe() {
+      const svgRef = useRef<SVGSVGElement | null>(null);
+      const layoutRef = useRef(computeLayout(project));
+      const spaceHeld = useRef(false);
+      const controls = useMemo(() => ({ begin() {}, dragTo() {}, end() {} }), []);
+      useCanvasGestures(svgRef, layoutRef, spaceHeld, controls);
+      return createElement('div', { 'data-probe': 'gestures' });
+    }
+
+    let renders = 0;
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() =>
+      root!.render(
+        createElement(
+          Profiler,
+          { id: 'gestures', onRender: () => { renders += 1; } },
+          createElement(GestureProbe),
+        ),
+      ),
+    );
+    expect(renders).toBeGreaterThan(0);
+    expect(host.querySelector('[data-probe="gestures"]')).not.toBeNull();
+    renders = 0;
+    act(() => s().setView({ tx: -20, ty: 4, scale: 0.75 }));
+    expect(renders, 'a view change must not re-render the gesture layer').toBe(0);
   });
 });

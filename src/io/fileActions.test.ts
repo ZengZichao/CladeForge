@@ -37,6 +37,18 @@ vi.mock('./native', () => ({
   writeTextFileNative: mocks.writeTextFileNative,
 }));
 
+// Export helpers are mocked only so the warning/success toasts can be driven
+// deterministically; the serialisers themselves are covered by their own
+// behaviour suites.
+const exportMocks = vi.hoisted(() => ({
+  exportSVGString: vi.fn(),
+  toPngBlob: vi.fn(),
+  toTiffBlob: vi.fn(),
+  toPdfBlob: vi.fn(),
+}));
+
+vi.mock('./exportImage', () => exportMocks);
+
 // pushRecent is spied so the clipboard/recent contract can be asserted without
 // a DOM localStorage; clipboardIO is stubbed for the paste action.
 vi.mock('./recent', () => ({ pushRecent: mocks.pushRecent }));
@@ -56,6 +68,8 @@ import {
   actionSaveProjectAs,
   actionSaveAllProjects,
   actionRerootAtNode,
+  actionExportSVG,
+  actionExportPNG,
 } from './fileActions';
 import { DEFAULT_NEXUS_OPTIONS, type NexusExportOptions } from './nexus';
 import { useStore } from '../model/store';
@@ -177,6 +191,57 @@ describe('formatExportSize', () => {
     expect(formatExportSize(2048)).toBe('2 KB');
     expect(formatExportSize(1024 * 1024)).toBe('1.0 MB');
     expect(formatExportSize(Math.round(1.2 * 1024 * 1024))).toBe('1.2 MB');
+  });
+});
+
+describe('export warnings use the value that actually reached the file', () => {
+  beforeEach(() => {
+    saved.length = 0;
+    useToasts.getState().toasts.forEach((t) => useToasts.getState().dismiss(t.id));
+    useStore.getState().openInNewTab(createSampleProject());
+    Object.values(exportMocks).forEach((mock) => mock.mockReset());
+  });
+
+  const messages = (): string[] => useToasts.getState().toasts.map((t) => t.message);
+
+  it('SVG size counts UTF-8 bytes, not UTF-16 code units', async () => {
+    // 600 CJK characters are 1,800 bytes but only 600 JS string units; the old
+    // toast printed "<1 KB" for a file that is already ~2 KB on disk.
+    exportMocks.exportSVGString.mockReturnValue(`<svg>${'中'.repeat(600)}</svg>`);
+    await actionExportSVG();
+
+    const success = useToasts.getState().toasts.find((t) => t.kind === 'success');
+    expect(success).toBeDefined();
+    expect(success!.message).toMatch(/2 KB/);
+    expect(success!.message).not.toMatch(/<1 KB/);
+  });
+
+  it('PNG reports the effective, clamped DPI in both the warning and the success toast', async () => {
+    useStore.getState().setExportSettings({ dpi: 600 });
+    exportMocks.toPngBlob.mockImplementation(
+      async (
+        _project: unknown,
+        _scale: number,
+        _options: unknown,
+        onClamp?: (requested: number, effective: number) => void,
+      ) => {
+        onClamp?.(6, 3);
+        return new Blob(['png']);
+      },
+    );
+    await actionExportPNG();
+
+    const all = useToasts.getState().toasts;
+    const warning = all.find((t) => /reduced|降至/.test(t.message));
+    expect(warning?.kind).toBe('info');
+    expect(warning!.message).toMatch(/288 dpi/);
+    const success = all.find((t) => t.kind === 'success');
+    expect(success!.message).toMatch(/288 dpi/);
+    // The success toast must not repeat the requested density. Match the bare
+    // number: the warning's wording differs by locale ("576 dpi" in Chinese,
+    // "576 to 288 dpi" in English), so the unit suffix is not a stable anchor.
+    expect(success!.message).not.toMatch(/576/);
+    expect(messages().some((m) => m.includes('576'))).toBe(true);
   });
 });
 

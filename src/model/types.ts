@@ -68,7 +68,13 @@ export interface ViewTransform {
   scale: number;
 }
 
-export const IDENTITY_VIEW: ViewTransform = { tx: 40, ty: 40, scale: 1 };
+/**
+ * Initial view transform for a fresh document. Named DEFAULT_VIEW rather than
+ * "identity": the scale is 1, but the 40 px translation deliberately keeps the
+ * root off the window corner. A mathematical identity has tx = ty = 0 and was
+ * never what the app used here (review D20).
+ */
+export const DEFAULT_VIEW: ViewTransform = { tx: 40, ty: 40, scale: 1 };
 
 export interface NodeStyle {
   shape: NodeShape;
@@ -830,10 +836,11 @@ export interface CustomEventType {
 }
 
 /**
- * Schema version of the project file format. Kept in lock-step with the
- * application minor version (see README "Project file format" for the
- * compatibility matrix): a 0.1.0 file migrates forward through `MIGRATIONS`
- * (see io/projectIO.ts).
+ * Schema version of the project file format. It is independent of the
+ * application version: it changes only when the on-disk shape changes, so a
+ * 0.4.x app can still read a 0.2.0 document through `MIGRATIONS`
+ * (see io/projectIO.ts). The old comment claimed a lock-step with the app
+ * minor version, which was never true after the format stabilised (review D20).
  */
 export const PROJECT_VERSION = '0.2.0';
 
@@ -841,11 +848,13 @@ export const PROJECT_VERSION = '0.2.0';
  * Application version. Injected at build time from package.json by Vite
  * (`define.__APP_VERSION__` in vite.config.ts) so there is exactly ONE source
  * of truth; the literal below is only a fallback for non-Vite consumers
- * (tests run through Vitest, which shares the define).
+ * (tests run through Vitest, which shares the define). It must be bumped with
+ * package.json — it used to still say 0.3.1 while the package said 0.4.0
+ * (review D20). `versionConsistency.test.ts` guards the real release metadata.
  */
 declare const __APP_VERSION__: string | undefined;
 export const APP_VERSION: string =
-  typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? __APP_VERSION__ : '0.3.1';
+  typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? __APP_VERSION__ : '0.4.0';
 
 export const DEFAULT_NODE_STYLE: NodeStyle = {
   shape: 'circle',

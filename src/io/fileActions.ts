@@ -1222,12 +1222,11 @@ export async function actionExportSVG(): Promise<void> {
     // PM-64: the success toast names the file and its size, so "did it export?
     // where?" has an answer without opening the file manager.
     if (saved) {
-      notify.success(
-        tr(
-          `已导出 ${outName(project.name, 'svg')}（${formatExportSize(svgOut.length)}）`,
-          `Exported ${outName(project.name, 'svg')} (${formatExportSize(svgOut.length)})`,
-        ),
-      );
+      // The shared success toast measures UTF-8 bytes. Passing the JS string
+      // length here undercounted every non-ASCII document (a Chinese label is
+      // three bytes but one UTF-16 code unit), so the size in the toast
+      // disagreed with the file on disk.
+      notifyExported(outName(project.name, 'svg'), svgOut);
     }
   } catch (e) {
     reportError(S.notify.exportSvgFail, e);
@@ -1261,6 +1260,11 @@ export async function actionExportPNG(): Promise<void> {
   // back to 96 dpi ignored a journal-mandated 300 dpi (M8).
   const dpi = useStore.getState().exportSettings.dpi;
   const scale = pngScaleFromDpi(dpi);
+  // The raster helper may lower the scale to stay inside the canvas budget.
+  // Keep the EFFECTIVE value: the success toast used to repeat the requested
+  // dpi, so one toast said "reduced to 150 dpi" while the next said "exported
+  // at 600 dpi" for the same file (review D14).
+  let effectiveScale = scale;
   try {
     // Rasterising a large tree at high scale can take a second or more; show a
     // busy veil so the user doesn't think the app froze or re-clicks.
@@ -1268,7 +1272,10 @@ export async function actionExportPNG(): Promise<void> {
       S.busy.exportPng,
       () =>
         toPngBlob(project, scale, exportOptions(), (requested, effective) => {
-          notify.error(
+          effectiveScale = effective;
+          // A successful export whose density was reduced is an advisory, not
+          // a failure: `notify.error` made the user think nothing was written.
+          notify.info(
             tr(
               `目标分辨率超出画布上限，已从 ${(requested * 96).toFixed(0)} dpi 降至 ${(effective * 96).toFixed(0)} dpi。建议改为导出 SVG（矢量）后放大`,
               `The requested resolution exceeds the canvas budget; reduced from ${(requested * 96).toFixed(0)} to ${(effective * 96).toFixed(0)} dpi. Export SVG (vector) instead and scale there`,
@@ -1282,8 +1289,8 @@ export async function actionExportPNG(): Promise<void> {
     if (saved) {
       notify.success(
         tr(
-          `已导出 ${outName(project.name, 'png')}（${(scale * 96).toFixed(0)} dpi，${formatExportSize(blob.size)}）`,
-          `Exported ${outName(project.name, 'png')} (${(scale * 96).toFixed(0)} dpi, ${formatExportSize(blob.size)})`,
+          `已导出 ${outName(project.name, 'png')}（${(effectiveScale * 96).toFixed(0)} dpi，${formatExportSize(blob.size)}）`,
+          `Exported ${outName(project.name, 'png')} (${(effectiveScale * 96).toFixed(0)} dpi, ${formatExportSize(blob.size)})`,
         ),
       );
     }
@@ -1298,12 +1305,14 @@ export async function actionExportTIFF(): Promise<void> {
   // scale and the canvas-budget clamp is surfaced (see toPngBlob's comment).
   const dpi = useStore.getState().exportSettings.dpi;
   const scale = pngScaleFromDpi(dpi);
+  let effectiveScale = scale;
   try {
     const blob = await withBusy(
       S.busy.exportPng,
       () =>
         toTiffBlob(project, scale, exportOptions(), (requested, effective) => {
-          notify.error(
+          effectiveScale = effective;
+          notify.info(
             tr(
               `目标分辨率超出画布上限，已从 ${(requested * 96).toFixed(0)} dpi 降至 ${(effective * 96).toFixed(0)} dpi。建议改为导出 SVG（矢量）后放大`,
               `The requested resolution exceeds the canvas budget; reduced from ${(requested * 96).toFixed(0)} to ${(effective * 96).toFixed(0)} dpi. Export SVG (vector) instead and scale there`,
@@ -1317,13 +1326,13 @@ export async function actionExportTIFF(): Promise<void> {
     if (saved) {
       notify.success(
         tr(
-          `已导出 ${outName(project.name, 'tiff')}（${(scale * 96).toFixed(0)} dpi，${formatExportSize(blob.size)}）`,
-          `Exported ${outName(project.name, 'tiff')} (${(scale * 96).toFixed(0)} dpi, ${formatExportSize(blob.size)})`,
+          `已导出 ${outName(project.name, 'tiff')}（${(effectiveScale * 96).toFixed(0)} dpi，${formatExportSize(blob.size)}）`,
+          `Exported ${outName(project.name, 'tiff')} (${(effectiveScale * 96).toFixed(0)} dpi, ${formatExportSize(blob.size)})`,
         ),
       );
     }
   } catch (e) {
-    reportError(S.notify.exportPngFail, e);
+    reportError(tr('导出 TIFF 失败', 'Failed to export TIFF'), e);
   }
 }
 
@@ -1574,10 +1583,14 @@ export interface TableOutcome {
 export async function actionExportMatrixCsv(): Promise<void> {
   const project = useStore.getState().project;
   try {
-    const saved = await saveText(outName(project.name, 'matrix.csv'), exportMatrixCsv(project), [
+    const content = exportMatrixCsv(project);
+    const name = outName(project.name, 'matrix.csv');
+    const saved = await saveText(name, content, [
       { name: 'CSV', extensions: ['csv'] },
     ]);
-    if (saved) notify.success(S.notify.exported);
+    // Same filename + size receipt as every other export (A-08): a bare
+    // "已导出" left the user without knowing which file or how large.
+    if (saved) notifyExported(name, content);
   } catch (e) {
     reportError(tr('导出性状表失败', 'Failed to export the matrix CSV'), e);
   }
@@ -1607,12 +1620,12 @@ export async function actionExportMatrixTemplate(): Promise<void> {
 export async function actionExportAnnotationsCsv(): Promise<void> {
   const project = useStore.getState().project;
   try {
-    const saved = await saveText(
-      outName(project.name, 'annotations.csv'),
-      exportAnnotationsCsv(project),
-      [{ name: 'CSV', extensions: ['csv'] }],
-    );
-    if (saved) notify.success(S.notify.exported);
+    const content = exportAnnotationsCsv(project);
+    const name = outName(project.name, 'annotations.csv');
+    const saved = await saveText(name, content, [
+      { name: 'CSV', extensions: ['csv'] },
+    ]);
+    if (saved) notifyExported(name, content);
   } catch (e) {
     reportError(tr('导出注记表失败', 'Failed to export the annotations CSV'), e);
   }

@@ -248,6 +248,12 @@ export const NodeView = memo(function NodeView({
       // Roving tab index: exactly one stop. The first selected node carries it;
       // with nothing selected the root does, so Tab can always enter the tree.
       tabIndex={isTabStop ? 0 : -1}
+      // D5: the canvas wrapper declares `role="application"` so the AT does
+      // not consume plain arrows as tree navigation. Each item still publishes
+      // its own navigation chord (Alt+arrows) and points at the hidden help,
+      // so the treeitem contract survives the application wrapper.
+      aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
+      aria-describedby="canvas-keyboard-help"
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       onDoubleClick={(e) => {

@@ -135,19 +135,30 @@ fn approved_roots_file() -> Option<PathBuf> {
     }
     if let Ok(dir) = std::env::var("XDG_CONFIG_HOME") {
         if !dir.trim().is_empty() {
-            return Some(PathBuf::from(dir).join("app.cladeforge.desktop").join("approved-roots.txt"));
+            return Some(
+                PathBuf::from(dir)
+                    .join("app.cladeforge.desktop")
+                    .join("approved-roots.txt"),
+            );
         }
     }
     if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
         if !home.trim().is_empty() {
             let base = if cfg!(target_os = "macos") {
-                PathBuf::from(home).join("Library").join("Application Support")
+                PathBuf::from(home)
+                    .join("Library")
+                    .join("Application Support")
             } else if cfg!(target_os = "windows") {
-                std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(&home))
+                std::env::var("APPDATA")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|_| PathBuf::from(&home))
             } else {
                 PathBuf::from(home).join(".config")
             };
-            return Some(base.join("app.cladeforge.desktop").join("approved-roots.txt"));
+            return Some(
+                base.join("app.cladeforge.desktop")
+                    .join("approved-roots.txt"),
+            );
         }
     }
     None
@@ -176,11 +187,15 @@ fn load_approved_roots() -> BTreeSet<PathBuf> {
 }
 
 fn persist_approved_roots(guard: &BTreeSet<PathBuf>) {
-    let Some(path) = approved_roots_file() else { return };
+    let Some(path) = approved_roots_file() else {
+        return;
+    };
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let mut body = String::from("# CladeForge dialog-approved working folders (one canonical path per line)\n");
+    let mut body = String::from(
+        "# CladeForge dialog-approved working folders (one canonical path per line)\n",
+    );
     // Prune entries whose folder is gone before rewriting the file: `load`
     // already ignores them, but leaving them behind made the record grow without
     // bound (every deleted project folder stayed in it forever) and made the file
@@ -516,7 +531,10 @@ fn read_text_file(
     max_bytes: Option<u64>,
 ) -> Result<String, String> {
     let target = validate_path_scoped(&path, false, window.try_fs_scope().as_ref())?;
-    let limit = max_bytes.filter(|m| *m > 0).unwrap_or(MAX_READ_BYTES).min(MAX_READ_BYTES);
+    let limit = max_bytes
+        .filter(|m| *m > 0)
+        .unwrap_or(MAX_READ_BYTES)
+        .min(MAX_READ_BYTES);
     let meta = std::fs::metadata(&target)
         .map_err(|e| format!("Cannot stat {}: {e}", describe(&target)))?;
     // Refuse anything that is not a regular file BEFORE opening it: a FIFO
@@ -579,7 +597,10 @@ fn read_binary_file(
     max_bytes: Option<u64>,
 ) -> Result<Vec<u8>, String> {
     let target = validate_path_scoped(&path, false, window.try_fs_scope().as_ref())?;
-    let limit = max_bytes.filter(|m| *m > 0).unwrap_or(MAX_READ_BYTES).min(MAX_READ_BYTES);
+    let limit = max_bytes
+        .filter(|m| *m > 0)
+        .unwrap_or(MAX_READ_BYTES)
+        .min(MAX_READ_BYTES);
     let meta = std::fs::metadata(&target)
         .map_err(|e| format!("Cannot stat {}: {e}", describe(&target)))?;
     // Same regular-file guard as the text path: never block on a FIFO.
@@ -844,7 +865,11 @@ fn create_exclusive(path: &Path) -> std::io::Result<std::fs::File> {
 /// temp dir when that parent is not writable (read-only volume, wrong ownership),
 /// and only then to the temp dir itself.
 fn staging_dir(dest_dir: &Path) -> Result<Staging, String> {
-    let name = format!(".cladeforge-staging-{}-{}", std::process::id(), random_token());
+    let name = format!(
+        ".cladeforge-staging-{}-{}",
+        std::process::id(),
+        random_token()
+    );
     for candidate in [dest_dir.join(&name), std::env::temp_dir().join(&name)] {
         if make_private_dir(&candidate).is_ok() {
             return Ok(Staging {
@@ -1446,7 +1471,10 @@ mod tests {
         let other = validate_path(&sibling.to_string_lossy(), false);
 
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(read.is_ok(), "the double-clicked document must open: {read:?}");
+        assert!(
+            read.is_ok(),
+            "the double-clicked document must open: {read:?}"
+        );
         assert!(write.is_ok(), "saving in place must work too: {write:?}");
         assert!(
             other.is_err(),
@@ -1624,8 +1652,8 @@ mod tests {
         // own cleanup error must not be swallowed.
         let blocker = dir.join("out.nwk");
         std::fs::create_dir(&blocker).expect("create the blocking directory");
-        let error = atomic_write(&blocker, b"(A,B)R;")
-            .expect_err("renaming onto a directory must fail");
+        let error =
+            atomic_write(&blocker, b"(A,B)R;").expect_err("renaming onto a directory must fail");
         let leftovers = entries_of(&dir);
         assert_eq!(
             leftovers,

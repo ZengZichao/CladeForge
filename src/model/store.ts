@@ -128,7 +128,7 @@ function persistExportPresets(presets: ExportPreset[]): void {
     /* ignore */
   }
 }
-import { DEFAULT_RECON_VIEW_OPTIONS, IDENTITY_VIEW } from './types';
+import { DEFAULT_RECON_VIEW_OPTIONS, DEFAULT_VIEW } from './types';
 import { HISTORY_LIMIT, pushSnapshot, type HistoryEntry } from './history';
 import { STYLE_PRESETS } from './presets';
 import { createEmptyProject, SAMPLE_PROJECTS } from './sampleTree';
@@ -580,7 +580,7 @@ function snapshotFor(project: Project, viewState?: WorkspaceTabState): TabSnapsh
     savedProject: project,
     selection: [],
     selectedEdgeId: null,
-    view: { ...IDENTITY_VIEW },
+    view: { ...DEFAULT_VIEW },
     activeCharacterId: project.characters[0]?.id ?? null,
     showTransitions: true,
     characterColorTarget: 'node',
@@ -614,7 +614,7 @@ function docStateFor(project: Project, viewState?: WorkspaceTabState): Partial<A
     savedProject: project as Project | null,
     selection: [] as NodeId[],
     selectedEdgeId: null as EdgeId | null,
-    view: { ...IDENTITY_VIEW },
+    view: { ...DEFAULT_VIEW },
     activeCharacterId: project.characters[0]?.id ?? null,
     showTransitions: true,
     characterColorTarget: 'node',
@@ -1505,7 +1505,7 @@ const createDocumentSlice: StateCreator<AppState, [], [], DocumentSlice> = (set,
 const createUISlice: StateCreator<AppState, [], [], UISlice> = (set, get) => ({
   selection: [],
   selectedEdgeId: null,
-  view: { ...IDENTITY_VIEW },
+  view: { ...DEFAULT_VIEW },
   loadCounter: 0,
   fitRequests: 0,
   fitMaxScale: 8,
