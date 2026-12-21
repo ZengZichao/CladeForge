@@ -22,15 +22,16 @@ project files where you put them. There is no server component and no account to
 ## Features
 
 - **Interactive tree editing** — Rooted trees with binary/ternary/polytomy branching, node and branch styling, collapse/expand, rerooting, ladderize.
-- **Multiple layouts** — Rectangular cladogram, rectangular phylogram, time-calibrated (with geological era bands), and circular; four orientations (LR/RL/TB/BT); auto and manual layout modes.
+- **Multiple layouts** — Rectangular cladogram, rectangular phylogram, time-calibrated (with geological time bands), and circular; four orientations (LR/RL/TB/BT); auto and manual layout modes.
 - **Character/state system** — Discrete and continuous characters with colour-blind-friendly palettes; Sankoff cost (step) matrices for asymmetric evolutionary costs.
 - **Evolutionary events** — 27 built-in event types across nine groups (26 predefined + 1 custom): Speciation (4), Extinction (2), Evolutionary innovations (3), Gene flow (2), Biogeography (3), Microbial (9), Gene family evolution (2), Deep time (1), General (1). Each type has a unique two-letter code; the palette may reuse colours. Events link into causal chains.
 - **Hypothesis layers** — Manage multiple competing hypotheses on a shared topology; tip states shared, internal-node hypotheses diverge.
 - **Inference assistant (advisory)** — Sankoff parsimony suggestions, Mk-model probabilistic ancestral-state reconstruction (numerically stable even on large trees), consistency checks, character-correlation hints (Jaccard co-change).
 - **DTL reconciliation** — Gene-tree/species-tree analysis with a dynamic-programming solver, manual refinement, validation, and two canvas layouts: the side-by-side view and the embedded view (thick species tubes with the gene lineages nested inside, Alt + click path building, and embedded-figure SVG export).
-- **Time calibration** — Fossil calibration points, geological era bands, and environmental event overlays.
-- **Import/Export** — Newick and NEXUS import (NEXUS reads `TREES` **and** `DATA`/`CHARACTERS`/`ASSUMPTIONS` blocks; Newick keeps bracket comments verbatim and interprets `&support`, `&R/&U`, BEAST `height`/`height_95%_HPD`/`posterior` and NHX tags — other comment text is preserved as text, not interpreted); CSV/TSV character-matrix and annotation tables in, matrix/annotation/template CSVs out; NeXML import/export (tree + characters + cladeforge: annotations); project files in `.cladeforge.json` (format described in `docs/FORMAT.md`); image export to SVG/PNG/PDF with an export-settings dialog (DPI control, opt-in support values, scale bar, legend toggle, persisted settings and named presets) and auto-generated legends; hypothesis JSON + Markdown narrative + a self-contained R analysis script.
+- **Time calibration** — Fossil calibration points, geological time bands, and environmental event overlays.
+- **Import/Export** — Newick and NEXUS import (NEXUS reads `TREES` **and** `DATA`/`CHARACTERS`/`ASSUMPTIONS` blocks; Newick keeps bracket comments verbatim and interprets `&support`, `&R/&U`, BEAST `height`/`height_95%_HPD`/`posterior` and NHX tags — other comment text is preserved as text, not interpreted); CSV/TSV character-matrix and annotation tables in, matrix/annotation/template CSVs out; NeXML import/export (tree + characters + cladeforge: annotations); project files in `.cladeforge.json` (format described in `docs/FORMAT.md`); image export to SVG/PNG/PDF/TIFF with an export-settings dialog (DPI control, opt-in support values, scale bar, legend toggle, persisted settings and named presets) and auto-generated legends; hypothesis JSON + Markdown narrative + a self-contained R analysis script.
 - **Editing & provenance** — global find & replace across tabs with a preview; document rename plus author/description/source metadata; a jumpable undo-history panel; an always-available sample library; a tree-distance comparison table; a central operation log.
+- **Undo/redo** (100 steps by default); bilingual UI (English / Chinese).
 
 **Scope statement.** CladeForge is a hypothesis-editing and argumentation
 workbench. It does NOT build trees, align sequences, fit Bayesian dating
@@ -38,7 +39,6 @@ models, or search topologies; every inference it shows is conditional on the
 single, user-edited topology in the document. The Mk reconstruction fits a
 one-dimensional rate by maximum likelihood but implements only the
 equal-rates (ER) sub-model.
-- **Undo/redo** (100 steps by default); bilingual UI (English / Chinese).
 
 ## System Requirements
 
@@ -124,7 +124,7 @@ npm run tauri build    # produce the packaged .app / installer
 2. Edit the tree in the main canvas — right-click a node for topology operations (add branches, insert parent, reroot, delete, collapse).
 3. Use the side panels to define characters, assign states, place events, manage hypothesis layers, and set calibration points.
 4. Run inference assistants (parsimony, Mk ASR, consistency checks) for advisory suggestions.
-5. Export via the export panel: SVG/PNG/PDF for figures, Newick/NEXUS for trees, JSON for hypothesis archival.
+5. Export via the export panel: SVG/PNG/PDF/TIFF for figures, Newick/NEXUS for trees, JSON for hypothesis archival.
 
 ## Project File Format
 
@@ -132,10 +132,18 @@ CladeForge projects are stored as JSON (`.cladeforge.json`), file-format version
 
 ## Documentation
 
-- [User Manual (English)](./docs/MANUAL_EN.md) — the complete feature-by-feature reference
-- [用户手册（中文）](./docs/MANUAL_ZH.md) — the complete feature-by-feature reference (Chinese)
-- [Contributing Guide](./CONTRIBUTING.md) · [贡献指南（中文）](./CONTRIBUTING_ZH.md)
-- [Security Policy](./SECURITY.md) — supported versions and private vulnerability reporting
+Start with the [documentation index](./docs/README.md), which maps every manual, reference and policy.
+
+| Document | What it covers |
+|---|---|
+| [User Manual](./docs/MANUAL_EN.md) · [中文](./docs/MANUAL_ZH.md) | Complete feature-by-feature reference |
+| [Project file format](./docs/FORMAT.md) | Field-by-field `.cladeforge.json` reference |
+| [UI glossary](./docs/UI_GLOSSARY_EN.md) · [中文](./docs/UI_GLOSSARY.md) | Canonical interface terminology in English and Chinese |
+| [Cross-check guide](./scripts/cross-check/README.md) · [中文](./scripts/cross-check/README_ZH.md) | Reproducing third-party algorithm comparisons |
+| [Contributing guide](./CONTRIBUTING.md) · [中文](./CONTRIBUTING_ZH.md) | Development setup, CI, documentation and release conventions |
+| [Changelog](./CHANGELOG.md) | User-facing release history |
+| [AI-use provenance](./docs/AI_PROVENANCE.md) | Tools, models and their use |
+| [Security policy](./SECURITY.md) | Supported versions and private vulnerability reporting |
 
 ## License
 

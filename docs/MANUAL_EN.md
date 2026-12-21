@@ -78,7 +78,7 @@ Prerequisites: Node.js ≥ 20.19, Rust ≥ 1.90, npm.
 
 ### First Launch
 
-On first launch, CladeForge opens a built-in **feature-tour sample** (a time tree) so you can see character colouring, hypothesis layers, events and time calibration without importing anything. It is an ordinary document: edit it freely, or click the **+** at the end of the tab bar to start a **blank document**.
+On first launch, CladeForge opens a blank **Untitled** document and shows the empty-state canvas. From there you can create a new tree, import a tree file, or load one of the built-in samples. The sample library is also available from **File › Sample library…** at any time.
 
 The guided tour is an **explicit opt-in** and never opens automatically. Replay it whenever you like:
 
@@ -89,7 +89,7 @@ The guided tour is an **explicit opt-in** and never opens automatically. Replay 
 To start immediately, you can:
 - **Import a tree** — Drag a `.nwk`, `.newick`, `.tree`, `.tre`, `.nex`, `.nexus` or `.xml` (NeXML) file onto the window (**web build only**; on the desktop build use the File menu — see *Drag-and-drop & file associations* below), or choose **Import tree** in the File menu. ⌘O / Ctrl + O is **Open project**, which reads a `.cladeforge.json` file.
 - **Build from scratch** — Select the root and click the header's **+ Add children** button, which opens one dialog for binary, ternary and polytomy splits.
-- **Load a sample project** — The empty state offers an **Open tree file…** button and three sample rows. With content already open, use **File › Sample library…** (or search "sample" in ⌘K): every sample can be opened in a new tab or used to replace the current document. Three built-in **feature-oriented** samples are built entirely from **fictional taxa** (neutral code names like Taxon_A, Taxon_B, … that refer to no real organism), carry no real biological background, and every sample tree is strictly binary: a **feature tour** (a small time tree demonstrating characters and cost matrices, hypothesis layers, event triggers and time calibration), a **large tree & deep time** sample (a larger time tree with 11 tips and a root age of 4000, demonstrating layouts, the legend and the deep-time axis), plus a **gene-family reconciliation** sample (a species tree plus two gene trees demonstrating DTL reconciliation, with a pre-wired gene tree and assumptions that opens straight into the reconciliation view). Each sample comes pre-loaded with characters, events, and hypothesis layers, and demonstrates software features rather than real scientific cases.
+- **Load a sample project** — The empty-state canvas offers **Open tree file** and **New tree file** buttons, plus two sample cards (**Time-tree example** and **Non-time tree example**); the reconciliation workspace empty state offers the **Species–gene tree reconciliation** sample. With content already open, use **File › Sample library…** (or search "sample" in ⌘K) to browse all four samples; each can be opened in a new tab or used to replace the current document. Four built-in **feature-oriented** samples are built entirely from **fictional taxa** (neutral code names like Taxon_A, Taxon_B, … that refer to no real organism), carry no real biological background, and every sample tree is strictly binary: a **time-tree example** (a small time-calibrated tree demonstrating characters and cost matrices, hypothesis layers, event triggers and time calibration), a **non-time tree example** (a larger purely topological tree with 11 tips demonstrating layouts and the legend), a **calibration & events example** (time calibration, calibration points and environmental markers), plus a **species–gene tree reconciliation** sample (a species tree plus two gene trees demonstrating DTL reconciliation, with a pre-wired gene tree and assumptions that opens straight into the reconciliation view). Each sample comes pre-loaded with characters, events, and hypothesis layers, and demonstrates software features rather than real scientific cases.
 
 ### Language and Theme
 
@@ -234,7 +234,7 @@ Open the search field with the magnifier button in the canvas controls, or press
 |--------|-------------|
 | **Rectangular cladogram** | Equal-depth steps; branch lengths ignored. Classic publication style. |
 | **Rectangular phylogram** | Branch lengths determine horizontal position; tips are not aligned. |
-| **Time-calibrated tree (chronogram)** | Nodes positioned on a real time axis by their recorded ages; geological era bands and environmental events overlay it. |
+| **Time-calibrated tree (chronogram)** | Nodes positioned on a real time axis by their recorded ages; geological time bands and environmental events overlay it. |
 | **Circular tree** | Radial layout; equal-angle or branch-length-based. |
 
 ### Orientations
@@ -603,14 +603,14 @@ The Time module reports the tree's temporal condition before you change anything
 
 Switch the layout type to **Time-calibrated tree (chronogram)** in the Style module — or use the button above — to position nodes on a real time axis:
 
-1. Set the **time unit** in the Time module. The field accepts free text; the recognised symbols `Ma`, `ka`, `Ga`, `Myr` and `yr` are understood. An unrecognised unit still labels the axis, but the geological era bands are then suppressed, since they cannot be placed on a scale the application does not understand.
+1. Set the **time unit** in the Time module. The control offers the presets `Ma`, `Myr`, `ka`, `kyr`, `Ga`, `Gyr` and `yr`, plus **Custom…** for other unit labels. Recognised units are converted to Ma when placing geological time bands; an unrecognised label still names the axis, but the bands are suppressed because the application cannot place them on a scale it does not understand.
 2. Enter each node's **age** (time before present) in the inspector panel.
 3. Nodes are positioned along the axis by age, and the axis is drawn with tick marks and labels.
 4. A node with no age recorded is read as extant (age 0). The panel counts how many nodes are in that state and names them, so a silently flattened row of tips is visible rather than hidden.
 
-### Geological Era Bands
+### Geological Time Bands
 
-In the Time module, enable the era overlay to draw coloured bands for geological time behind the tree, and choose the **display level**: eons only, eras only, periods only, or all of them together.
+In the Time module, enable **Show geological time bands** to draw coloured bands for geological time behind the tree, and choose the **display level**: eons only, eras only, periods only, or eons and periods.
 
 ### Fossil Calibration Points
 
@@ -619,7 +619,7 @@ Calibration points record the evidence that a node is neither younger nor older 
 2. Click **+ Add calibration point**.
 3. Select a node and enter the minimum and maximum age.
 
-What they do is bounded, and the panel says so: calibration points are carried into the **NEXUS export** for a downstream dating analysis to consume. They do **not** recompute node ages inside CladeForge, and they are not drawn on the canvas time axis. The ages you see on screen are exactly the ages you — or the estimator — entered.
+What they do is bounded, and the panel says so: calibration points are carried into the **NEXUS export** for a downstream dating analysis to consume. They do **not** recompute node ages inside CladeForge; on the time-calibrated layout, each calibration interval is drawn as a node-anchored error bar spanning its minimum and maximum age. The node ages shown on screen remain the values you — or the estimator — entered.
 
 ### Per-Node Time Constraint
 
@@ -741,7 +741,7 @@ The dialog lets you include:
 
 ### WYSIWYG Export
 
-The SVG export is generated from scratch (not by copying the screen image) to ensure tight cropping, no editing chrome, and exact path/label consistency with the canvas. When the semantic layer is active, the export includes character colouring, state transitions, event badges, causal-chain links, the time axis, era bands, environmental events, and an auto-generated legend.
+The SVG export is generated from scratch (not by copying the screen image) to ensure tight cropping, no editing chrome, and exact path/label consistency with the canvas. When the semantic layer is active, the export includes character colouring, state transitions, event badges, causal-chain links, the time axis, geological time bands, environmental events, and an auto-generated legend.
 
 ---
 
