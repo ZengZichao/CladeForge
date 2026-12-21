@@ -85,7 +85,7 @@ DTL 协调、共识树、布局与导出——都是 `src/model`、`src/layout`�
 的那个提交上**（而不是事后在 `main` 上）逐项核对：
 
 1. `npm run typecheck` 与 `npm test` 通过；把摘要行原文（测试文件数与用例数）写进发布说明，
-   并把 README 或论文中的相关数字钉到**标签**——`main` 上的后续提交可能改变用例数。
+   并把文档图表或引用的测试数字钉到**标签**——`main` 上的后续提交可能改变用例数。
 2. `CITATION.cff` **在该标签所指提交中存在**，且其中的 `version` / `doi` / `date-released`
    与本次发布一致。`CITATION.cff` 是在 `v0.1.0` 之后才加入的，因此归档的 `v0.1.0` 树里并没有它；
    新发布不得重演此事，因为归档件是标签的机器快照。
@@ -103,13 +103,12 @@ DTL 协调、共识树、布局与导出——都是 `src/model`、`src/layout`�
 
 ## 用户文档
 
-完整的功能详解见[用户手册（中文）](./docs/MANUAL_ZH.md)和 [User Manual (English)](./docs/MANUAL_EN.md)。使用过的 AI 工具与模型记录见 [docs/AI_PROVENANCE.md](./docs/AI_PROVENANCE.md)。安全问题不走公开 issue，私下报送方式见 [SECURITY.md](./SECURITY.md)。
+[文档导航](./docs/README_ZH.md)列出了全部手册、参考资料与政策文件。完整的功能详解见[用户手册（中文）](./docs/MANUAL_ZH.md)和 [User Manual (English)](./docs/MANUAL_EN.md)。使用过的 AI 工具与模型记录见 [docs/AI_PROVENANCE.md](./docs/AI_PROVENANCE.md)。安全问题不走公开 issue，私下报送方式见 [SECURITY.md](./SECURITY.md)。
 
 ## 文档语言政策
 
-中英双语交付是 CladeForge 文档的硬性要求，不是事后补充。此前这条规则只是惯例——只能从成对文件页首的
-互链里看出来——因此审阅时无据可依。本节把规则写成明文：哪些文档必须双语交付、“双语”究竟要求到什么
-程度、哪些文件刻意只以单一语言维护（只以中文，或只以英文）。
+中英双语交付是 CladeForge 文档的硬性要求，不是事后补充。本节把规则写成明文：哪些文档必须双语交付、
+“双语”究竟要求到什么程度、哪些文件刻意只以单一语言维护（只以中文，或只以英文）。
 
 ### 文档语言矩阵
 
@@ -117,6 +116,7 @@ DTL 协调、共识树、布局与导出——都是 `src/model`、`src/layout`�
 |---|---|---|---|
 | `README_ZH.md` | `README.md` | 双文件，各一种语言 | 须中英配对 |
 | `CONTRIBUTING_ZH.md` | `CONTRIBUTING.md` | 双文件，各一种语言 | 须中英配对 |
+| `docs/README_ZH.md` | `docs/README.md` | 双文件，各一种语言 | 须中英配对 |
 | `docs/MANUAL_ZH.md` | `docs/MANUAL_EN.md` | 双文件，各一种语言 | 须中英配对 |
 | `scripts/cross-check/README_ZH.md` | `scripts/cross-check/README.md` | 双文件，各一种语言 | 须中英配对 |
 | `docs/UI_GLOSSARY.md` | `docs/UI_GLOSSARY_EN.md` | 双文件，各一种语言 | 须中英配对（英文版须与中文术语表逐条同步） |
