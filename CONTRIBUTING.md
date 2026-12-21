@@ -96,8 +96,8 @@ tagging a release, check all of the following on the commit that will carry the 
 `main` afterwards:
 
 1. `npm run typecheck` and `npm test` pass; record the exact summary line (test files and test
-   count) in the release notes, and pin any manuscript or README figure to the **tag**, since a
-   later commit on `main` can change the count.
+   count) in the release notes, and pin any documentation figure or quoted test count to the
+   **tag**, since a later commit on `main` can change the count.
 2. `CITATION.cff` exists **at the tagged commit** and its `version` / `doi` / `date-released`
    match the release being tagged. `CITATION.cff` was added after `v0.1.0`, so the archived
    `v0.1.0` tree does not contain it; that must not be repeated for a new release, because the
@@ -118,15 +118,17 @@ The **reconciliation** module is complete and shipped with this version, but it 
 
 ## User documentation
 
-The feature-by-feature reference lives in the [User Manual (English)](./docs/MANUAL_EN.md) and the [用户手册（中文）](./docs/MANUAL_ZH.md). The record of AI tools and models used is [docs/AI_PROVENANCE.md](./docs/AI_PROVENANCE.md). Security problems are handled outside the issue tracker — see [SECURITY.md](./SECURITY.md).
+The [documentation index](./docs/README.md) maps every manual, reference and policy. The
+feature-by-feature reference lives in the [User Manual (English)](./docs/MANUAL_EN.md) and the
+[用户手册（中文）](./docs/MANUAL_ZH.md). The record of AI tools and models used is
+[docs/AI_PROVENANCE.md](./docs/AI_PROVENANCE.md). Security problems are handled outside the issue
+tracker — see [SECURITY.md](./SECURITY.md).
 
 ## Documentation language policy
 
 Bilingual (English / 中文) documentation is a deliverable of this repository, not an afterthought.
-Until now the rule existed only as a convention, visible in the cross-links at the top of each pair
-of files, which left reviewers with nothing to cite. This section is that rule in writing: what must
-ship in both languages, what "in both languages" actually requires, and what is deliberately
-single-language — Chinese-only or English-only.
+This section states the rule explicitly: what must ship in both languages, what "in both languages"
+actually requires, and what is deliberately single-language — Chinese-only or English-only.
 
 ### Documentation language matrix
 
@@ -134,6 +136,7 @@ single-language — Chinese-only or English-only.
 |---|---|---|---|
 | `README_ZH.md` | `README.md` | Two files, one per language | Paired — required |
 | `CONTRIBUTING_ZH.md` | `CONTRIBUTING.md` | Two files, one per language | Paired — required |
+| `docs/README_ZH.md` | `docs/README.md` | Two files, one per language | Paired — required |
 | `docs/MANUAL_ZH.md` | `docs/MANUAL_EN.md` | Two files, one per language | Paired — required |
 | `scripts/cross-check/README_ZH.md` | `scripts/cross-check/README.md` | Two files, one per language | Paired — required |
 | `docs/UI_GLOSSARY.md` | `docs/UI_GLOSSARY_EN.md` | Two files, one per language | Paired — required (English counterpart synced entry for entry against the Chinese glossary) |

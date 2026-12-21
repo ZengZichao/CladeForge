@@ -56,10 +56,10 @@ truthful, not more complete.
 ## What the AI was used for
 
 - Writing code — features, bug fixes and tests
-- Writing software documentation — README, user manual, review reports
-- Preparing the 2026-12-09 revision (v0.4.0): code corrections and manuscript
-  edits were drafted with DeepSeek Harness (DeepSeek V4) and reviewed by the
-  author, who accepts responsibility for every change.
+- Writing and editing software documentation — README and contributor guides, user manuals,
+  format and glossary references, and interface-copy style guidance
+- Drafting release notes and repository metadata; every change was checked and accepted by the
+  author, who takes responsibility for it
 
 ## What this record can and cannot establish
 
@@ -71,5 +71,5 @@ therefore a statement of the tools involved, not a per-file audit.
 Tests cover code behaviour: model functions, exporters, parsers and the
 interface paths exercised by the suite. They do not verify prose, figure
 content, literature claims or the correctness of a scientific interpretation.
-Those were checked by the author, and the manuscript's data-availability and
-limitations statements say what was and was not evaluated.
+Those were checked by the author, who is responsible for the accuracy and
+limitations of the documentation.
