@@ -31,6 +31,7 @@
 | support kind | support kind | 支持度类型 | avoid 支持值类型 ("support-value type") |
 | node age | node age | 节点年龄 | avoid 年代 except for geological ages |
 | time unit | time unit | 时间单位 | avoid the raw lower-case enum value |
+| geological time band | geological time band | 地质年代带 | avoid 地质年代条带, 年代带 ("era band") |
 | hypothesis layer | hypothesis layer | 假说层 | avoid 假设层 (假设 in place of 假说) |
 | hypothesis note | hypothesis note | 假说注记 | avoid 注释 ("annotation") as a generic term |
 | DTL mapping assumption | DTL mapping assumption | DTL 映射假设（本行即“假设”的授权用法：指基因节点上被映射的那条可竞争假定） | avoid bare DTL 假设 (too vague) |
