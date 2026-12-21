@@ -20,7 +20,7 @@ of evidence:
 | --- | --- | --- |
 | code | `src/model/independentReference.test.ts` | `dump-fixtures.ts` + `dump-fixtures.mjs` + `ape_agreement.R` + `run-cross-check.mjs` |
 | command | `npx vitest run src/model/independentReference.test.ts` | `node scripts/cross-check/run-cross-check.mjs` |
-| dependencies | Node plus the repository's own dev dependencies | R with the `ape`, `phangorn` and `caper` packages; the per-leg totals below were checked against R 4.5.3, ape 5.8.1, phangorn 2.12.1 and caper 1.0.1, and CI installs those versions from a dated CRAN snapshot |
+| dependencies | Node plus the repository's own dev dependencies | R with the `ape`, `phangorn` and `caper` packages; the per-leg totals below were checked against R 4.5.3, ape 5.8-1, phangorn 2.12.1 and caper 1.0.1, and CI installs those versions from a dated CRAN snapshot |
 
 ## 1. Dump the fixtures (Node only, no new dependencies)
 
