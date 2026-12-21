@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | 代码 | `src/model/independentReference.test.ts` | `dump-fixtures.ts` + `dump-fixtures.mjs` + `ape_agreement.R` + `run-cross-check.mjs` |
 | 命令 | `npx vitest run src/model/independentReference.test.ts` | `node scripts/cross-check/run-cross-check.mjs` |
-| 依赖要求 | Node 加上仓库自带的开发依赖 | 装有 `ape`、`phangorn` 与 `caper` 包的 R；下文各支线数字是以 R 4.5.3、ape 5.8.1、phangorn 2.12.1、caper 1.0.1 核对的，CI 从带日期的 CRAN 快照安装同一组版本 |
+| 依赖要求 | Node 加上仓库自带的开发依赖 | 装有 `ape`、`phangorn` 与 `caper` 包的 R；下文各支线数字是以 R 4.5.3、ape 5.8-1、phangorn 2.12.1、caper 1.0.1 核对的，CI 从带日期的 CRAN 快照安装同一组版本 |
 
 ## 1. 导出算例数据（仅需 Node，不引入新依赖）
 
